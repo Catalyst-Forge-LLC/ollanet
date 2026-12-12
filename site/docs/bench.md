@@ -4,7 +4,7 @@ title: Bench
 
 Fixed suite for speed plus a light quality check on one host, model list, suite, and run count. Those checks are not a general model-quality ranking. Results do not compare across hardware without the same conditions.
 
-A common use is a Finetuna before and after on one host. Finetuna is optional. You can bench any named model already on the machine.
+A common use is a Finetuna before and after on one host. Finetuna is optional. You can bench any named model already on the machine, including an OpenAI-compatible server (`ollanet bench macbook:8000 <model>`). On those servers, tok/s comes from response `usage` and streaming chunk timings. `--cold-load` and unloading between models are Ollama-only. Unknown capabilities are treated as completion-capable.
 
 ```bash
 ollanet bench <machine> [model...]

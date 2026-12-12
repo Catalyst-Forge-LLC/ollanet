@@ -18,7 +18,7 @@ egress:
   destinations: []
 tools:
   - name: ollanet_scan
-    purpose: "Discover reachable Ollama hosts and list their models; optional LAN TCP scan"
+    purpose: "Discover reachable Ollama and OpenAI-compatible hosts and list their models; optional LAN TCP scan"
     side_effects: read
     reach:
       filesystem: none
@@ -26,7 +26,7 @@ tools:
       processes: false
     idempotent: true
   - name: ollanet_prompt
-    purpose: "Send a prompt to an Ollama host or continue a saved chat; may persist transcript locally"
+    purpose: "Send a prompt to an Ollama or OpenAI-compatible host or continue a saved chat; may persist transcript locally"
     side_effects: write
     reach:
       filesystem: scoped
@@ -34,7 +34,7 @@ tools:
       processes: false
     idempotent: false
   - name: ollanet_compare
-    purpose: "Run the same prompt on 2-5 models on one Ollama host; may write compares/*.md and .json"
+    purpose: "Run the same prompt on 2-5 models on one Ollama or OpenAI-compatible host; may write compares/*.md and .json"
     side_effects: write
     reach:
       filesystem: scoped
@@ -42,7 +42,7 @@ tools:
       processes: false
     idempotent: false
   - name: ollanet_pull
-    purpose: "Pull (download) a model onto a remote Ollama host"
+    purpose: "Pull (download) a model onto a remote Ollama host (Ollama-only)"
     side_effects: write
     reach:
       filesystem: none
@@ -50,7 +50,7 @@ tools:
       processes: false
     idempotent: false
   - name: ollanet_show
-    purpose: "Show model metadata from an Ollama host"
+    purpose: "Show model metadata from an Ollama host (Ollama-only)"
     side_effects: read
     reach:
       filesystem: none
@@ -58,7 +58,7 @@ tools:
       processes: false
     idempotent: true
   - name: ollanet_rm
-    purpose: "Remove a model from an Ollama host"
+    purpose: "Remove a model from an Ollama host (Ollama-only)"
     side_effects: destructive
     reach:
       filesystem: none
@@ -66,7 +66,7 @@ tools:
       processes: false
     idempotent: false
   - name: ollanet_ps
-    purpose: "List models currently loaded on an Ollama host"
+    purpose: "List models currently loaded on an Ollama host (Ollama-only)"
     side_effects: read
     reach:
       filesystem: none
@@ -91,7 +91,7 @@ tools:
     idempotent: true
 generated:
   date: 2026-09-16
-  generator: hand-authored (tools inventory from ollanet mcp 0.6.13)
+  generator: hand-authored (tools inventory from ollanet mcp; OpenAI-compatible purposes updated 2026-12-12)
 credits:
   generated_with: https://toolfacts.dev
   built_by: "Catalyst Forge - https://www.catalystforge.com/"
@@ -143,13 +143,13 @@ None required.
 
 | Tool | Purpose |
 |---|---|
-| `ollanet_scan` | Discover reachable Ollama hosts and list their models; optional LAN TCP scan |
-| `ollanet_prompt` | Send a prompt to an Ollama host or continue a saved chat; may persist transcript locally |
-| `ollanet_compare` | Run the same prompt on 2-5 models on one Ollama host; may write compares/*.md and .json |
-| `ollanet_pull` | Pull (download) a model onto a remote Ollama host |
-| `ollanet_show` | Show model metadata from an Ollama host |
-| `ollanet_rm` | Remove a model from an Ollama host |
-| `ollanet_ps` | List models currently loaded on an Ollama host |
+| `ollanet_scan` | Discover reachable Ollama and OpenAI-compatible hosts and list their models; optional LAN TCP scan |
+| `ollanet_prompt` | Send a prompt to an Ollama or OpenAI-compatible host or continue a saved chat; may persist transcript locally |
+| `ollanet_compare` | Run the same prompt on 2-5 models on one Ollama or OpenAI-compatible host; may write compares/*.md and .json |
+| `ollanet_pull` | Pull (download) a model onto a remote Ollama host (Ollama-only) |
+| `ollanet_show` | Show model metadata from an Ollama host (Ollama-only) |
+| `ollanet_rm` | Remove a model from an Ollama host (Ollama-only) |
+| `ollanet_ps` | List models currently loaded on an Ollama host (Ollama-only) |
 | `ollanet_list_chats` | List locally saved chat transcripts |
 | `ollanet_get_chat` | Load one locally saved chat transcript by id |
 

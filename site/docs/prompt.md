@@ -8,7 +8,7 @@ ollanet prompt --chat <hash> <prompt...>
 ollanet prompt <machine|ip> --file <path.txt|.md>
 ```
 
-Machine can be a discovered name, hostname, FQDN, IP (`192.168.1.50`, `host:11434`, `macbook:8000`), or an **alias** from `ollanet alias` / `config.aliases`. Direct addresses work even if they were never scanned. `host:8000` talks to an OpenAI-compatible server (oMLX, vLLM, llama-server, LM Studio). A bare machine name stays on Ollama when both are up; a model that exists only on the other server selects that server.
+Machine can be a discovered name, hostname, FQDN, IP (`192.168.1.50`, `host:11434`, `macbook:8000`), or an **alias** from `ollanet alias` / `config.aliases`. Direct addresses work even if they were never scanned. `host:8000` talks to an OpenAI-compatible server (oMLX, vLLM, `llama-server`, `mlx_lm.server`, LocalAI, LM Studio). A bare machine name stays on Ollama when both are up; a model that exists only on the other server selects that server. Bearer auth uses the host's `apiKey` / `apiKeyEnv`, or `OLLANET_OPENAI_API_KEY`.
 
 ```bash
 ollanet alias add desk studio gemma3:12b
@@ -37,7 +37,7 @@ Piped stdin joins the prompt (after argv and `--file`). Without a flag, ollanet 
 git diff | ollanet prompt desk "Review this diff" --stdin
 ```
 
-The selected host receives the prompt text, and the prior turns when you continue a chat. This package does not include vendor telemetry. Prompt traffic still goes to that Ollama endpoint.
+The selected host receives the prompt text, and the prior turns when you continue a chat. This package does not include vendor telemetry. Prompt traffic still goes to that host.
 
 ## Transcripts
 

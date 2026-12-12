@@ -2,14 +2,14 @@
 title: Introduction
 ---
 
-**ollanet** finds [Ollama](https://ollama.com) hosts you configure or select, manages models on those machines, and talks to them through a CLI, MCP server, or Node library.
+**ollanet** finds [Ollama](https://ollama.com) hosts and local OpenAI-compatible servers you configure or select, manages models on Ollama machines, and talks to either through a CLI, MCP server, or Node library.
 
-**Node 20+ · zero runtime deps.** Prompts run on the selected Ollama host. That may be this computer or another host you configured.
+**Node 20+ · zero runtime deps.** Prompts run on the selected host. That may be this computer, another Ollama host, or an OpenAI-compatible server such as oMLX.
 
 ## What it does
 
-- **Discover** Ollama on localhost, config, Tailscale, or an optional LAN scan
-- **Manage** with pull / show / rm / ps on a named machine
+- **Discover** Ollama on localhost, config, Tailscale, or an optional LAN scan, plus OpenAI-compatible servers on ports `8000`, `8080`, and `1234`
+- **Manage** with pull / show / rm / ps on a named Ollama machine (those commands are Ollama-only)
 - **Use** prompt, hash-addressed chats, compare, bench, and the same inventory over MCP
 - **Share** a read-only, token-gated model catalog with agents off your network (`ollanet serve`)
 

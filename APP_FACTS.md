@@ -32,6 +32,8 @@ generated:
 
 `CLI tool` · **active** · MIT
 
+Discovers Ollama and local OpenAI-compatible servers (oMLX and vLLM on `:8000`, `llama-server`, `mlx_lm.server`, and LocalAI on `:8080`, LM Studio on `:1234`), then prompts, compares, and benches them. `pull`, `show`, `rm`, and `ps` stay on Ollama.
+
 Curated stack label for this repository — aimed at an under-a-minute skim.
 
 **[Open visual label →][appfacts-label]** · or scan `APP_FACTS.png`

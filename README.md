@@ -50,7 +50,7 @@ ollanet compare macbook:8000 model-a model-b --prompt "Explain MagicDNS"
 
 ## Reachability and trust
 
-ollanet talks to Ollama endpoints you configure or select. Prompts go only to the host you pick, and ollanet sends no telemetry. A scan lists any Ollama host that answers on your network, including ones someone else runs, so only use hosts you set up or know. A scan that gets an answer means the port responded. It does not mean you should send prompts or pull models there. Authentication and network protection depend on how that Ollama host is deployed. Discovery is not a security boundary, and a LAN is not inherently safe.
+ollanet talks to Ollama and OpenAI-compatible endpoints you configure or select. Prompts go only to the host you pick, and ollanet sends no telemetry. A scan lists any Ollama or OpenAI-compatible host that answers on your network, including ones someone else runs, so only use hosts you set up or know. A scan that gets an answer means the port responded. It does not mean you should send prompts or pull models there. Authentication and network protection depend on how that host is deployed. Discovery is not a security boundary, and a LAN is not inherently safe.
 
 ## Network effects
 
@@ -66,7 +66,7 @@ This package does not include vendor telemetry. Commands still cause network tra
 | `rm` | Delete request (`--yes`) | Remove that model from the host | Model removed on the remote host |
 | `alias` | None to Ollama | None | Local `config.json` |
 | `chats` | None to Ollama | None | Reads local transcripts |
-| `serve` | Tag and metadata probes when it refreshes | Answer with tags and model metadata | Token hashes in `~/.ollanet/serve.json` |
+| `serve` | `/api/tags`, `/v1/models`, and Ollama `/api/show` when it refreshes | Answer with model metadata | Token hashes in `~/.ollanet/serve.json` |
 
 Other machines see a saved chat only if they share the responses directory (or the same `~/.ollanet/` when installed). This table covers the operations inspected in this repo. It does not prove every possible data path is listed.
 

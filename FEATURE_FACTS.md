@@ -169,6 +169,8 @@ What can this product do?
 | Mcp | implemented | unknown | unknown | unknown | partial | current |
 | Serve | implemented | unknown | unknown | partial | partial | current |
 
+Scan, prompt, compare, and bench also talk to local OpenAI-compatible servers on ports `8000`, `8080`, and `1234` (oMLX, vLLM, `llama-server`, `mlx_lm.server`, LocalAI, LM Studio). Pull, show, rm, and ps remain Ollama-only. This scope note is maintained with the feature register; the table above is the featurefacts projection.
+
 Within the eligible confirmed scope: 12 registered, 12 selected, and 0 not selected.
 
 Docs: no capability is fully assessed. Of 12 eligible capabilities, 9 are partially assessed and 3 are unassessed.

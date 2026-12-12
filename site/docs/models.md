@@ -2,7 +2,7 @@
 title: Models
 ---
 
-Manage models on a named host. `pull` and `rm` change that host. `show` and `ps` only read. The server downloads on `pull`. ollanet does not upload weights.
+Manage models on a named Ollama host. `pull` and `rm` change that host. `show` and `ps` only read. The server downloads on `pull`. ollanet does not upload weights. These commands are Ollama-only: an OpenAI-compatible host (oMLX, vLLM, `llama-server`, LM Studio) has no pull, show, delete, or loaded-model API. Prompt, compare, or bench that server instead.
 
 ```bash
 ollanet pull <machine> <model>

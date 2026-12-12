@@ -9,10 +9,10 @@ title: Commands
 | `ollanet show <machine> <model>` | Inspect Modelfile / params / capabilities (Ollama-only) |
 | `ollanet rm <machine> <model> --yes` | Delete a model from that Ollama host’s disk |
 | `ollanet ps [machine]` | Models loaded in VRAM, with CPU/GPU % (Ollama-only) |
-| `ollanet prompt …` | Send a prompt / continue a chat |
-| `ollanet compare …` | Same prompt on 2–5 models |
+| `ollanet prompt …` | Send a prompt / continue a chat (Ollama or OpenAI-compatible) |
+| `ollanet compare …` | Same prompt on 2–5 models on one host |
 | `ollanet chats` | List or inspect saved transcripts |
-| `ollanet bench …` | Benchmark tok/s + light quality checks |
+| `ollanet bench …` | Benchmark tok/s + light quality checks (Ollama or OpenAI-compatible) |
 | `ollanet alias …` | Add / list / remove machine+model shortcuts |
 | `ollanet mcp` | Stdio MCP server for agents |
 | `ollanet serve` | Read-only, token-gated model catalog for remote agents |

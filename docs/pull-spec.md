@@ -21,6 +21,7 @@ New models land in the Ollama library constantly. ollanet can already find a hos
 - Delete / copy / push as part of *this* spec (`rm` / `show` / `ps` live in [models-spec.md](./models-spec.md)).
 - Auth for Ollama (none exists by default; same as scan/prompt).
 - Defaulting the model from `defaultModels` — pull must name what to fetch.
+- OpenAI-compatible servers. `pull` is Ollama-only (`POST /api/pull`). oMLX, vLLM, `llama-server`, and LM Studio fail with that message.
 
 ## Approach
 
