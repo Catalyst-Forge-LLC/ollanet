@@ -70,3 +70,11 @@ Concrete use cases: design/authoring tools (FilePress), devtools/CLIs, agents (M
 - [x] Tests against `dist/` for the package entry.
 - [x] Publish `0.4.0` (GitHub Actions `workflow_dispatch` / Release — not a version-bump trigger).
 - [ ] Publish `0.4.1` (same trigger; README/LAN-scan wording only).
+
+## Later: OpenAI-compatible servers
+
+`scanNetwork` also probes local OpenAI-compatible ports (default `8000` for oMLX and vLLM, `8080` for `llama-server`, `mlx_lm.server`, and LocalAI, `1234` for LM Studio) with `GET /v1/models`. `discovery.openaiPorts` and `OLLANET_OPENAI_PORTS` change or disable that list. Each server in the payload has `backend`: `"ollama"` or `"openai"`, plus optional `runner`.
+
+`runPrompt`, `runCompare`, and bench post to `/v1/chat/completions` when the resolved host is OpenAI-compatible, including bearer auth from `apiKey`, `apiKeyEnv`, or `OLLANET_OPENAI_API_KEY`. A bare machine name stays on Ollama when both answer. `host:8000`, or a model that exists only on the other server, selects that one.
+
+`pullModel`, `showModel`, `removeModel`, and `listLoaded` are Ollama-only and fail with that message on an OpenAI-compatible host.

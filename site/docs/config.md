@@ -25,7 +25,8 @@ No config file is required: without one, ollanet probes localhost and Tailscale 
   "discovery": {
     "localhost": true,
     "tailscale": true,
-    "lan": false
+    "lan": false,
+    "openaiPorts": [8000, 8080, 1234]
   }
 }
 ```
@@ -41,7 +42,23 @@ ollanet prompt desk "hello"
 ollanet alias rm desk
 ```
 
-`aliases` in the JSON is the same store. An alias used as the first token expands both host and model (unless you pass an explicit model).
+`aliases` in the JSON is the same store. An alias used as the first token expands both host and model (unless you pass an explicit model). Set `machine` to `macbook:8000` when the alias should hit an OpenAI-compatible server on that host.
+
+## OpenAI-compatible hosts
+
+```json
+{
+  "name": "mbp-omlx",
+  "host": "macbook",
+  "port": 8000,
+  "backend": "openai",
+  "apiKeyEnv": "OMLX_API_KEY"
+}
+```
+
+`protocol` is an alias of `backend` (`"ollama"` or `"openai"`). `apiKey` is a literal bearer token; `apiKeyEnv` names an environment variable instead. `OLLANET_OPENAI_API_KEY` is the fallback for OpenAI-compatible hosts that set neither. With `backend: "openai"` and no port, the port is `8000`.
+
+`discovery.openaiPorts: []` (or `false`) disables the automatic extra-port probes. `OLLANET_OPENAI_PORTS` overrides the config list (`1337,30000` or `off`).
 
 ## Environment
 
@@ -49,6 +66,8 @@ ollanet alias rm desk
 |---|---|
 | `OLLANET_CONFIG` | Config file path |
 | `OLLANET_HOSTS` | Extra hosts |
+| `OLLANET_OPENAI_PORTS` | Extra OpenAI-compatible ports (`8000,8080,1234` by default, or `off`) |
+| `OLLANET_OPENAI_API_KEY` | Bearer token fallback for OpenAI-compatible hosts |
 | `OLLANET_RESPONSES_DIR` | Chat transcripts |
 | `OLLANET_LAST_SCAN` | Last-scan snapshot |
 | `OLLANET_COMPARES_DIR` / `OLLANET_BENCHMARKS_DIR` | Compare / bench output |

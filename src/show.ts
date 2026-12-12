@@ -5,6 +5,7 @@
  */
 
 import { envInt, ollamaBaseUrl, shortName } from "./hosts.ts";
+import { assertOllamaOnly } from "./openai.ts";
 import { ollamaShow, type OllamaShowInfo } from "./ollama-chat.ts";
 import { failUsage, isHelpFlag, printHelp, takeFlag } from "./argv.ts";
 import { resolveTarget } from "./target.ts";
@@ -29,6 +30,7 @@ Examples:
 Reads /api/show on that host — Modelfile, parameters, capabilities.
 Tuned Finetuna-style names are marked [tuned].
 A single alias name expands to that alias's machine + model.
+Ollama-only: OpenAI-compatible servers do not implement /api/show.
 
 Options:
   --machine <name>   Host (discovered name, MagicDNS, hostname, or IP[:port])
@@ -106,6 +108,7 @@ export async function showModel(opts: ShowOptions): Promise<ShowResult> {
   const model = (opts.model ?? "").trim();
   if (!model) throw new Error("Model is required.");
   const host = await resolveTarget(opts.machine, opts.config);
+  assertOllamaOnly(host, "show");
   const info = await ollamaShow(ollamaBaseUrl(host), model, opts.timeoutMs ?? showTimeoutMs());
   const tuned = looksTuned(model, { modelfile: info.modelfile, parameters: info.parameters });
   return {

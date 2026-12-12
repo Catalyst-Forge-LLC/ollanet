@@ -29,4 +29,4 @@ ssr: { external: ["ollanet"] },
 optimizeDeps: { exclude: ["ollanet"] },
 ```
 
-Hard-coding `http://127.0.0.1:11434` treats Ollama like a local daemon. ollanet discovers hosts you configure or select. A reachable host is not a trusted host.
+Hard-coding `http://127.0.0.1:11434` treats Ollama like a local daemon. ollanet discovers Ollama and OpenAI-compatible hosts you configure or select (default extra ports `8000`, `8080`, and `1234`). Each scanned server includes `backend` (`ollama` or `openai`) and, when the reply identifies one, `runner`. A reachable host is not a trusted host. `pullModel`, `showModel`, `removeModel`, and `listLoaded` are Ollama-only.

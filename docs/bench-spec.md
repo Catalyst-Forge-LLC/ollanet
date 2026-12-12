@@ -72,13 +72,23 @@ ollanet bench localhost gemma4:12b --judge --judge-model llama3.2:1b
 | `--fail-fast` | Stop remaining models after first hard model error |
 | `--fail-on-error` | Exit nonzero if any model/case errored (for CI; see Exit codes) |
 
-Positional models are resolved against `/api/tags` (name / prefix match). Unknown model → error listing available names. Explicit positional models that lack `completion` capability → error (or hard skip with message); do not silently 400 mid-suite.
+Positional models are resolved against `/api/tags` on Ollama, or `GET /v1/models` on an OpenAI-compatible host (name / prefix match). Unknown model → error listing available names. Explicit positional models that lack `completion` capability → error (or hard skip with message); do not silently 400 mid-suite. OpenAI-compatible servers have no `/api/show`, so capabilities are unknown and the model is treated as completion-capable.
 
 If neither `[model...]` nor `--all` is given: use `defaultModels[host]` if set, else error asking for a model or `--all`.
 
 **Pinned for all suite cases (not user knobs for checks):** `temperature: 0`, `seed: 0`. Throughput also pins `num_predict` (overridable via `--num-predict`).
 
 ---
+
+## OpenAI-compatible hosts
+
+`ollanet bench macbook:8000 <model>` runs the same suite against oMLX, vLLM, `llama-server`, `mlx_lm.server`, LocalAI, or LM Studio. A bare machine name stays on Ollama when that host also answers.
+
+- Model list: `GET /v1/models` (`data[].id`), not `/api/tags`.
+- Chat: `POST /v1/chat/completions`, streamed so tok/s can use chunk timings. `num_predict` is sent as `max_tokens`. Bearer auth uses the host `apiKey` / `apiKeyEnv`, or `OLLANET_OPENAI_API_KEY`.
+- Tok/s: `usage.completion_tokens` divided by the measured decode interval (first content chunk to last, otherwise the request wall time), stored as `eval_count` / `eval_duration` so the existing median math applies. `done_reason` is the OpenAI `finish_reason`.
+- `--cold-load`, `/api/ps`, and unload-between-models are Ollama-only. `--cold-load` records an error and does not call the server. `--hot` still discards the first throughput run.
+- `--all` stays on the resolved host. It does not merge models from the other backend. Pass `host:port` to bench that server.
 
 ## Capability filter (`--all` and friends)
 

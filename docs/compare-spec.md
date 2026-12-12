@@ -24,6 +24,10 @@
 - Binary / `.json` / `.pdf` prompt files
 - Saving five chat transcripts (this is a compare record, not `responses/`)
 
+## OpenAI-compatible hosts
+
+The machine may be an Ollama host or an OpenAI-compatible server (oMLX, vLLM, `llama-server`, `mlx_lm.server`, LocalAI, LM Studio). `host:8000` selects the non-Ollama port when both are up. Chat goes to `POST /v1/chat/completions`. Tok/s uses response `usage` and streaming chunk timings. `--unload` is Ollama-only and is skipped on an OpenAI-compatible host.
+
 ## Acceptance criteria
 
 - [x] Compare requires 2–5 models. Prompt from `--prompt`, `--file`, stdin, or the built-in default.

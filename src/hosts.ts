@@ -23,6 +23,9 @@ export function ollamaPort(): number {
 
 export type HostSource = "localhost" | "config" | "env" | "tailscale" | "lan" | "direct";
 
+/** How ollanet talks to a host. Missing means Ollama (`/api/tags`, `/api/chat`). */
+export type InferenceBackend = "ollama" | "openai";
+
 export type HostConfigEntry =
   | string
   | {
@@ -30,6 +33,14 @@ export type HostConfigEntry =
       host?: string;
       ip?: string;
       port?: number;
+      /** `"ollama"` (default) or `"openai"` for oMLX, vLLM, llama-server, LM Studio, …. */
+      backend?: InferenceBackend | string;
+      /** Alias of `backend`. */
+      protocol?: InferenceBackend | string;
+      /** Bearer token for an OpenAI-compatible server. Not written into scan output. */
+      apiKey?: string;
+      /** Env var to read the Bearer token from when `apiKey` is omitted. */
+      apiKeyEnv?: string;
     };
 
 export interface DiscoveryConfig {
@@ -41,6 +52,13 @@ export interface DiscoveryConfig {
   lan?: boolean;
   /** Explicit CIDRs for LAN scan (default: guessed /24s from local interfaces). */
   cidrs?: string[];
+  /**
+   * Extra ports to probe for OpenAI-compatible servers (`GET /v1/models`).
+   * Default 8000 (oMLX, vLLM), 8080 (llama-server, mlx_lm.server, LocalAI),
+   * 1234 (LM Studio). `[]` or `false` disables the extra probes.
+   * `OLLANET_OPENAI_PORTS` overrides this (comma list, or `off`).
+   */
+  openaiPorts?: number[] | false;
 }
 
 export interface HostTarget {
@@ -58,6 +76,20 @@ export interface HostTarget {
   isSelf: boolean;
   source: HostSource;
   port: number;
+  /**
+   * Wire protocol. Omitted or `"ollama"` keeps `/api/*`. `"openai"` uses
+   * `/v1/models` and `/v1/chat/completions`.
+   */
+  backend?: InferenceBackend;
+  /**
+   * Auto-probed OpenAI-compatible port (not an explicit host). Scan hides
+   * refused/timeout/non-LLM results for these so `:8000` dev servers stay quiet.
+   */
+  supplemental?: boolean;
+  /** Bearer token for `backend: "openai"`. Never copied into scan JSON. */
+  apiKey?: string;
+  /** Env var name holding the Bearer token when `apiKey` is unset. */
+  apiKeyEnv?: string;
 }
 
 interface TailscalePeer {
@@ -111,6 +143,88 @@ export function ollamaBaseUrl(host: HostTarget, port = host.port || ollamaPort()
   return `http://${hostPart}:${port}`;
 }
 
+/** Ports probed for local OpenAI-compatible servers when none are configured. */
+export const DEFAULT_OPENAI_PORTS = [8000, 8080, 1234];
+
+const OPENAI_PORTS_OFF = new Set(["off", "none", "false", "disable", "disabled", "-"]);
+
+export function hostBackend(host: Pick<HostTarget, "backend">): InferenceBackend {
+  return host.backend === "openai" ? "openai" : "ollama";
+}
+
+/** Bearer token for an OpenAI-compatible host, if one is configured. */
+export function resolveApiKey(host: HostTarget): string | undefined {
+  const direct = host.apiKey?.trim();
+  if (direct) return direct;
+  const envName = host.apiKeyEnv?.trim();
+  if (envName) {
+    const fromEnv = process.env[envName]?.trim();
+    if (fromEnv) return fromEnv;
+  }
+  if (hostBackend(host) === "openai") {
+    const globalKey = process.env.OLLANET_OPENAI_API_KEY?.trim();
+    if (globalKey) return globalKey;
+  }
+  return undefined;
+}
+
+/**
+ * Stable machine token for chats and aliases.
+ * Ollama stays a bare name (`studio`) so existing transcripts keep resolving.
+ * OpenAI-compatible servers keep the port (`studio:8000`) so a machine that
+ * also runs Ollama does not resume on the wrong backend.
+ */
+export function machineRef(host: HostTarget): string {
+  const name = shortName(host);
+  if (hostBackend(host) !== "openai") return name;
+  const hostPart = name.includes(":") ? `[${name}]` : name;
+  return `${hostPart}:${host.port}`;
+}
+
+function parsePortList(raw: string): number[] {
+  const trimmed = raw.trim().toLowerCase();
+  if (OPENAI_PORTS_OFF.has(trimmed)) return [];
+  const ports: number[] = [];
+  for (const part of raw.split(/[,;\s]+/)) {
+    const token = part.trim();
+    if (!token) continue;
+    if (!/^\d+$/.test(token)) {
+      throw new Error(
+        `Invalid OLLANET_OPENAI_PORTS entry "${part.trim()}" (expected a port, or "off")`,
+      );
+    }
+    const n = Number(token);
+    if (n > 0 && n <= 65535) ports.push(n);
+  }
+  return ports;
+}
+
+function coercePortList(configured: unknown): number[] | undefined {
+  if (configured == null) return undefined;
+  if (configured === false) return [];
+  if (typeof configured === "string") return parsePortList(configured);
+  if (!Array.isArray(configured)) return undefined;
+  const ports: number[] = [];
+  for (const item of configured) {
+    const n = typeof item === "number" ? item : typeof item === "string" ? Number(item) : NaN;
+    if (Number.isInteger(n) && n > 0 && n <= 65535) ports.push(n);
+  }
+  return ports;
+}
+
+/**
+ * OpenAI-compatible ports to probe besides Ollama.
+ * `OLLANET_OPENAI_PORTS` wins when set; then config; then 8000, 8080, 1234.
+ * The Ollama port is never included. An empty list disables extra probes.
+ */
+export function resolveOpenAIPorts(configured?: unknown): number[] {
+  const raw = process.env.OLLANET_OPENAI_PORTS;
+  const fromEnv = raw != null && raw.trim() !== "" ? parsePortList(raw) : undefined;
+  const list = fromEnv ?? coercePortList(configured) ?? DEFAULT_OPENAI_PORTS;
+  const ollama = ollamaPort();
+  return [...new Set(list.filter((port) => port !== ollama))];
+}
+
 function makeHost(partial: {
   hostname: string;
   ip: string;
@@ -121,8 +235,13 @@ function makeHost(partial: {
   os?: string;
   isSelf?: boolean;
   port?: number;
+  backend?: InferenceBackend;
+  supplemental?: boolean;
+  apiKey?: string;
+  apiKeyEnv?: string;
 }): HostTarget {
   const also = [...new Set((partial.also ?? []).filter((ip) => ip && ip !== partial.ip))];
+  const backend = partial.backend ?? "ollama";
   return {
     hostname: partial.hostname,
     dnsName: partial.dnsName ?? "",
@@ -133,6 +252,10 @@ function makeHost(partial: {
     isSelf: partial.isSelf ?? false,
     source: partial.source,
     port: partial.port ?? ollamaPort(),
+    ...(backend === "openai" ? { backend } : {}),
+    ...(partial.supplemental ? { supplemental: true } : {}),
+    ...(partial.apiKey ? { apiKey: partial.apiKey } : {}),
+    ...(partial.apiKeyEnv ? { apiKeyEnv: partial.apiKeyEnv } : {}),
   };
 }
 
@@ -164,6 +287,7 @@ function mergeHosts(hosts: HostTarget[]): HostTarget[] {
       also: [...new Set([...(existing.also ?? []), ...(host.also ?? [])])].filter(
         (ip) => ip !== existing.ip && ip !== host.ip,
       ),
+      ...mergedEndpoint(existing, host),
     });
   }
 
@@ -230,7 +354,25 @@ function mergeThisDevice(group: HostTarget[]): HostTarget {
     isSelf: true,
     source: pickFoldSource(group, Boolean(loopback)),
     port: group[0]!.port,
+    backend: group.some((h) => hostBackend(h) === "openai") ? "openai" : "ollama",
+    supplemental: group.every((h) => h.supplemental),
+    apiKey: group.find((h) => h.apiKey)?.apiKey,
+    apiKeyEnv: group.find((h) => h.apiKeyEnv)?.apiKeyEnv,
   });
+}
+
+/** Keep an explicit host's protocol and credentials when two records share ip:port. */
+function mergedEndpoint(existing: HostTarget, host: HostTarget): Partial<HostTarget> {
+  const primary = !existing.supplemental ? existing : !host.supplemental ? host : existing;
+  const backend = hostBackend(primary) === "openai" ? "openai" : undefined;
+  const apiKey = existing.apiKey || host.apiKey;
+  const apiKeyEnv = existing.apiKeyEnv || host.apiKeyEnv;
+  return {
+    ...(backend ? { backend } : { backend: undefined }),
+    ...(existing.supplemental && host.supplemental ? { supplemental: true } : { supplemental: undefined }),
+    ...(apiKey ? { apiKey } : { apiKey: undefined }),
+    ...(apiKeyEnv ? { apiKeyEnv } : { apiKeyEnv: undefined }),
+  };
 }
 
 /**
@@ -256,9 +398,15 @@ export function foldLocalHosts(hosts: HostTarget[]): HostTarget[] {
     folded.push(group.length === 1 ? { ...group[0]!, isSelf: true } : mergeThisDevice(group));
   }
 
-  return [...folded, ...rest].sort((a, b) => {
+  return sortHosts([...folded, ...rest]);
+}
+
+function sortHosts(hosts: HostTarget[]): HostTarget[] {
+  return [...hosts].sort((a, b) => {
     if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
-    return shortName(a).localeCompare(shortName(b));
+    const byName = shortName(a).localeCompare(shortName(b));
+    if (byName !== 0) return byName;
+    return a.port - b.port;
   });
 }
 
@@ -277,6 +425,30 @@ function localhostTargets(): HostTarget[] {
   ];
 }
 
+function readBackend(entry: Exclude<HostConfigEntry, string>): InferenceBackend | undefined {
+  const rawBackend = entry.backend;
+  const rawProtocol = entry.protocol;
+  const normalize = (raw: unknown, field: string): InferenceBackend | undefined => {
+    if (raw == null || raw === "") return undefined;
+    if (typeof raw !== "string") {
+      throw new Error(`Invalid ${field} on host "${entry.name ?? entry.host ?? entry.ip ?? "?"}"`);
+    }
+    const value = raw.trim().toLowerCase();
+    if (value === "ollama" || value === "openai") return value;
+    throw new Error(
+      `Unknown ${field} "${raw}" (expected "ollama" or "openai") on host "${entry.name ?? entry.host ?? entry.ip ?? "?"}"`,
+    );
+  };
+  const backend = normalize(rawBackend, "backend");
+  const protocol = normalize(rawProtocol, "protocol");
+  if (backend && protocol && backend !== protocol) {
+    throw new Error(
+      `Host "${entry.name ?? entry.host ?? entry.ip ?? "?"}" sets backend=${backend} and protocol=${protocol}. Use one.`,
+    );
+  }
+  return backend ?? protocol;
+}
+
 function parseHostEntry(entry: HostConfigEntry): HostTarget | null {
   if (typeof entry === "string") {
     const trimmed = entry.trim();
@@ -291,6 +463,15 @@ function parseHostEntry(entry: HostConfigEntry): HostTarget | null {
   const address = (entry.host ?? entry.ip ?? "").trim();
   if (!address) return null;
   const name = (entry.name ?? address).trim();
+  const backend = readBackend(entry);
+  const port =
+    typeof entry.port === "number" && Number.isInteger(entry.port)
+      ? entry.port
+      : backend === "openai"
+        ? 8000
+        : ollamaPort();
+  const apiKey = typeof entry.apiKey === "string" ? entry.apiKey.trim() : "";
+  const apiKeyEnv = typeof entry.apiKeyEnv === "string" ? entry.apiKeyEnv.trim() : "";
   return makeHost({
     hostname: name,
     // An IPv4 literal is not a DNS name; treating it as one makes shortName()
@@ -299,7 +480,10 @@ function parseHostEntry(entry: HostConfigEntry): HostTarget | null {
     ip: address,
     source: "config",
     online: true,
-    port: typeof entry.port === "number" ? entry.port : ollamaPort(),
+    port,
+    backend,
+    ...(apiKey ? { apiKey } : {}),
+    ...(apiKeyEnv ? { apiKeyEnv } : {}),
   });
 }
 
@@ -519,13 +703,62 @@ function parseDirectAddress(query: string): HostTarget | null {
     }
   }
 
+  const openai = resolveOpenAIPorts().includes(port) && port !== ollamaPort();
   return makeHost({
     hostname,
     ip,
     source: "direct",
     online: true,
     port,
+    ...(openai ? { backend: "openai" } : {}),
   });
+}
+
+function preferProbeIdentity(candidate: HostTarget, current: HostTarget): boolean {
+  const candidateOllama = hostBackend(candidate) === "ollama";
+  const currentOllama = hostBackend(current) === "ollama";
+  if (candidateOllama !== currentOllama) return candidateOllama;
+  if (candidate.supplemental !== current.supplemental) return !candidate.supplemental;
+  return nameQuality(candidate) > nameQuality(current);
+}
+
+/**
+ * One extra probe set per IP. The name follows the Ollama host when this
+ * machine runs both, so `studio:8000` is the same machine as `studio`.
+ * An explicit host already on that port is left as-is.
+ */
+function expandOpenAIProbes(hosts: HostTarget[], ports: number[]): HostTarget[] {
+  if (ports.length === 0) return hosts;
+  const seen = new Set(hosts.map((host) => dedupeKey(host)));
+  const byIp = new Map<string, HostTarget>();
+  for (const host of hosts) {
+    const current = byIp.get(host.ip);
+    if (!current || preferProbeIdentity(host, current)) byIp.set(host.ip, host);
+  }
+  const extra: HostTarget[] = [];
+  for (const host of byIp.values()) {
+    for (const port of ports) {
+      const key = `${host.ip}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      extra.push(
+        makeHost({
+          hostname: host.hostname,
+          dnsName: host.dnsName,
+          ip: host.ip,
+          also: host.also,
+          online: host.online,
+          os: host.os,
+          isSelf: host.isSelf,
+          source: host.source,
+          port,
+          backend: "openai",
+          supplemental: true,
+        }),
+      );
+    }
+  }
+  return sortHosts(extra.length === 0 ? hosts : [...hosts, ...extra]);
 }
 
 /** Discover candidate Ollama hosts from localhost, config, env, Tailscale, and optional LAN scan. */
@@ -577,7 +810,10 @@ export async function discoverHosts(opts: DiscoverOptions = {}): Promise<Discove
     }
   }
 
-  const hosts = foldLocalHosts(mergeHosts(collected));
+  const hosts = expandOpenAIProbes(
+    foldLocalHosts(mergeHosts(collected)),
+    resolveOpenAIPorts(discovery.openaiPorts),
+  );
   const networkLabel =
     labels[0] ??
     (sources.includes("tailscale")
@@ -587,6 +823,18 @@ export async function discoverHosts(opts: DiscoverOptions = {}): Promise<Discove
         : sources.join("+") || "local");
 
   return { hosts, sources, networkLabel };
+}
+
+/** `name:port`, IPv4:port, or `[ipv6]:port`. Bare names and bare IPv6 return null. */
+export function splitHostPort(query: string): { host: string; port: number } | null {
+  const q = query.trim();
+  const ipv4 = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d+)$/.exec(q);
+  if (ipv4) return { host: ipv4[1]!, port: Number(ipv4[2]) };
+  const bracket = /^\[([^\]]+)\]:(\d+)$/.exec(q);
+  if (bracket) return { host: bracket[1]!, port: Number(bracket[2]) };
+  const named = /^([a-z0-9][a-z0-9._-]*):(\d+)$/i.exec(q);
+  if (named) return { host: named[1]!, port: Number(named[2]) };
+  return null;
 }
 
 function hostNameMatches(host: HostTarget, q: string): boolean {
@@ -599,6 +847,42 @@ function hostNameMatches(host: HostTarget, q: string): boolean {
   return names.includes(q) || names.some((n) => n.startsWith(`${q}.`));
 }
 
+function matchesForQuery(targets: HostTarget[], query: string): HostTarget[] {
+  const split = splitHostPort(query);
+  if (split) {
+    const name = split.host.toLowerCase().replace(/\.$/, "");
+    return targets.filter((host) => host.port === split.port && hostNameMatches(host, name));
+  }
+  const q = query.trim().toLowerCase().replace(/\.$/, "");
+  if (!q) return [];
+  return targets.filter((host) => hostNameMatches(host, q));
+}
+
+/**
+ * When one machine has both Ollama and an auto-probed OpenAI-compatible port,
+ * a bare name stays on the explicit / Ollama host. `host:port` selects the other.
+ */
+function preferHost(matches: HostTarget[]): HostTarget | undefined {
+  if (matches.length === 0) return undefined;
+  if (matches.length === 1) return matches[0];
+  const primary = matches.filter((host) => !host.supplemental);
+  const pool = primary.length > 0 ? primary : matches;
+  if (pool.length === 1) return pool[0];
+  const ollama = pool.filter((host) => hostBackend(host) === "ollama");
+  if (ollama.length === 1) return ollama[0];
+  return undefined;
+}
+
+function ambiguousMessage(query: string, matches: HostTarget[]): string {
+  const list = matches
+    .map((h) => `${shortName(h)} (${h.ip}:${h.port}, ${hostBackend(h)})`)
+    .join(", ");
+  return (
+    `Ambiguous machine "${query}". Matches: ${list}\n` +
+    `Tip: add the port, for example ${shortName(matches[0]!)}:${matches[0]!.port}.`
+  );
+}
+
 /**
  * Match a query against already-discovered hosts only (no direct-address fallback).
  * Used when peeling an optional leading hostname before a prompt.
@@ -607,11 +891,11 @@ export function findDiscoveredHost(
   targets: HostTarget[],
   query: string,
 ): HostTarget | undefined {
-  const q = query.trim().toLowerCase().replace(/\.$/, "");
+  const q = query.trim();
   if (!q) return undefined;
-  const matches = targets.filter((host) => hostNameMatches(host, q));
+  const matches = matchesForQuery(targets, q);
   if (matches.length === 1) return matches[0];
-  return undefined;
+  return preferHost(matches);
 }
 
 /** Resolve a machine name against discovered hosts, or treat it as a direct address. */
@@ -621,18 +905,22 @@ export function resolveHost(targets: HostTarget[], query: string): HostTarget {
     throw new Error("Machine name is empty.");
   }
 
-  const matches = targets.filter((host) => hostNameMatches(host, q));
-
+  const matches = matchesForQuery(targets, query);
   if (matches.length === 1) return matches[0]!;
   if (matches.length > 1) {
-    const list = matches.map((h) => `${shortName(h)} (${h.ip})`).join(", ");
-    throw new Error(`Ambiguous machine "${query}". Matches: ${list}`);
+    // A bare name prefers the Ollama / explicit host so :8000 beside :11434
+    // does not make `localhost` ambiguous. A host:port query does not.
+    if (!splitHostPort(query)) {
+      const picked = preferHost(matches);
+      if (picked) return picked;
+    }
+    throw new Error(ambiguousMessage(query, matches));
   }
 
   const direct = parseDirectAddress(query);
   if (direct) return direct;
 
-  const available = targets.map((h) => shortName(h)).join(", ") || "(none)";
+  const available = [...new Set(targets.map((h) => shortName(h)))].join(", ") || "(none)";
   throw new Error(
     `Unknown machine "${query}". Known hosts: ${available}\n` +
       `Tip: pass an IP/hostname directly, add it under config.hosts, or set OLLANET_HOSTS.`,

@@ -151,6 +151,16 @@ function normalizeDiscovery(input: unknown): DiscoveryConfig {
   if (Array.isArray(src.cidrs)) {
     out.cidrs = src.cidrs.filter((c): c is string => typeof c === "string" && c.includes("/"));
   }
+  if (src.openaiPorts === false) {
+    out.openaiPorts = [];
+  } else if (Array.isArray(src.openaiPorts)) {
+    const ports: number[] = [];
+    for (const item of src.openaiPorts) {
+      const n = typeof item === "number" ? item : typeof item === "string" ? Number(item) : NaN;
+      if (Number.isInteger(n) && n > 0 && n <= 65535) ports.push(n);
+    }
+    out.openaiPorts = [...new Set(ports)];
+  }
   return out;
 }
 

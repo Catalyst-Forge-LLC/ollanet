@@ -16,7 +16,7 @@ import {
   type AppConfig,
   type GenerateSettings,
 } from "./config.ts";
-import { envInt, ollamaBaseUrl, shortName } from "./hosts.ts";
+import { envInt, hostBackend, ollamaBaseUrl, resolveApiKey, shortName } from "./hosts.ts";
 import {
   consumeSettingsFlag,
   failUsage,
@@ -29,8 +29,8 @@ import {
 } from "./argv.ts";
 import { resolveTarget } from "./target.ts";
 import {
+  listModelIdsForHost,
   ollamaChat,
-  ollamaTags,
   ollamaUnload,
   waitUntilUnloaded,
   type ChatChunk,
@@ -67,9 +67,10 @@ Examples:
   ollanet compare studio gemma3:12b llama3.2:3b --prompt "Explain MagicDNS"
   ollanet compare studio gemma3:12b qwen2.5:7b llama3.2:3b --file ./task.md
 
-Runs the same prompt on 2–5 models on one host. Prints a summary table and
-writes compares/<id>.md plus .json (prompt, replies, stats). Not a bench suite.
-Omit --prompt/--file to use the built-in mesh-host tasting prompt.
+Runs the same prompt on 2–5 models on one host (Ollama or an OpenAI-compatible
+server such as oMLX). Prints a summary table and writes compares/<id>.md plus
+.json (prompt, replies, stats). Not a bench suite. Omit --prompt/--file to use
+the built-in mesh-host tasting prompt. \`--unload\` is Ollama-only.
 
 Options:
   --prompt <text>        Prompt text (default: built-in mesh-host prompt)
@@ -258,13 +259,14 @@ export async function runCompare(opts: CompareOptions): Promise<CompareRecord> {
   const prompt = assembled || DEFAULT_COMPARE_PROMPT;
 
   const config = opts.config ? configFromPartial(opts.config) : await loadConfig();
-  const host = await resolveTarget(opts.machine, config);
+  const host = await resolveTarget(opts.machine, config, models);
+  const openai = hostBackend(host) === "openai";
 
   const baseUrl = ollamaBaseUrl(host);
   const timeoutMs = opts.timeoutMs ?? compareTimeoutMs();
   let available: string[] | null = null;
   try {
-    available = (await ollamaTags(baseUrl, Math.min(timeoutMs || 5000, 10_000))).map((t) => t.name);
+    available = await listModelIdsForHost(host, Math.min(timeoutMs || 5000, 10_000));
   } catch {
     available = null;
   }
@@ -291,6 +293,9 @@ export async function runCompare(opts: CompareOptions): Promise<CompareRecord> {
   );
 
   const quiet = opts.quiet === true || opts.writeStdout === false || !showProgress();
+  if (opts.unload && openai && !quiet) {
+    process.stderr.write("unload is Ollama-only; skipping it on this OpenAI-compatible host\n");
+  }
   const results: CompareModelResult[] = [];
 
   for (let i = 0; i < resolved.length; i += 1) {
@@ -302,12 +307,15 @@ export async function runCompare(opts: CompareOptions): Promise<CompareRecord> {
     try {
       const { content, thinking, chunk } = await ollamaChat({
         baseUrl,
+        backend: hostBackend(host),
+        apiKey: resolveApiKey(host),
         model,
         messages: [
           ...(settings.system ? [{ role: "system", content: settings.system }] : []),
           { role: "user", content: prompt },
         ],
-        stream: false,
+        // Stream OpenAI-compatible replies so tok/s uses chunk timings + usage.
+        stream: openai,
         writeStdout: false,
         timeoutMs,
         settings,
@@ -332,7 +340,7 @@ export async function runCompare(opts: CompareOptions): Promise<CompareRecord> {
       });
     }
 
-    if (opts.unload && i < resolved.length - 1) {
+    if (opts.unload && !openai && i < resolved.length - 1) {
       try {
         await ollamaUnload(baseUrl, model, Math.min(timeoutMs || 30_000, 30_000));
         await waitUntilUnloaded(baseUrl, model, unloadWaitMs());

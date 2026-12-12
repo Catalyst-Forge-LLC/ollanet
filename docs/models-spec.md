@@ -20,6 +20,7 @@
 - `create` / blob upload / auto-tune from the laptop (Finetuna).
 - `copy` / `push`.
 - Calling `/api/show` once per model during `scan` (too slow). Name heuristic only.
+- OpenAI-compatible servers (oMLX, vLLM, `llama-server`, `mlx_lm.server`, LocalAI, LM Studio). They have no `/api/show`, `/api/delete`, or `/api/ps`. `show`, `rm`, and `ps` fail with an Ollama-only message. Prompt, compare, or bench that host instead.
 
 ## Acceptance criteria
 

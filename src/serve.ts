@@ -123,6 +123,11 @@ function serverKeys(server: ScannedServer): Set<string> {
   const keys = [server.hostname, dns, dns.split(".")[0], server.ip, ...(server.also ?? [])]
     .filter((k): k is string => typeof k === "string" && k.length > 0)
     .map((k) => k.toLowerCase());
+  if (typeof server.port === "number") {
+    for (const key of [server.hostname, dns.split(".")[0], server.ip]) {
+      if (key) keys.push(`${key.toLowerCase()}:${server.port}`);
+    }
+  }
   return new Set(keys);
 }
 
@@ -209,6 +214,7 @@ async function fetchAllCapabilities(servers: ScannedServer[]): Promise<Map<strin
     servers.map(async (server) => {
       for (const model of server.models) {
         try {
+          if (server.backend === "openai") continue;
           const shown = await ollamaShow(server.endpoint, model.name, 5000);
           if (shown && Array.isArray(shown.capabilities)) {
             caps.set(capsKey(server, model.name), shown.capabilities.filter((c) => typeof c === "string"));

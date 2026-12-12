@@ -33,7 +33,9 @@ export type {
   HostTarget,
   HostSource,
   HostConfigEntry,
+  InferenceBackend,
 } from "./hosts.ts";
+export { hostBackend, machineRef, resolveOpenAIPorts, DEFAULT_OPENAI_PORTS } from "./hosts.ts";
 
 export {
   loadConfig,

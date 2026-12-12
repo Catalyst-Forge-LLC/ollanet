@@ -2,9 +2,9 @@ import { defineFilepressConfig } from 'getfilepress';
 
 export default defineFilepressConfig({
 	title: 'ollanet',
-	description: "Discover your Ollama hosts, give models short names, manage their installation, and prompt or compare them from one place. ollanet provides a CLI, an MCP server for agents, and a Node library for applications.",
+	description: "Discover Ollama and local OpenAI-compatible servers, give models short names, manage Ollama installs, and prompt or compare them from one place. ollanet provides a CLI, an MCP server for agents, and a Node library for applications.",
 	tagline: 'The models on your machines, from one place.',
-	lede: "CLI, MCP server, and Node library for Ollama",
+	lede: "CLI, MCP server, and Node library for Ollama and local OpenAI-compatible servers",
 	url: 'https://ollanet.dev',
 	author: 'Catalyst Forge LLC',
 	logo: '/logo.png',

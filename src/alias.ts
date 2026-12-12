@@ -31,6 +31,7 @@ Shortcuts for frequent machine + model pairs. After adding:
 An explicit model still overrides the alias (e.g. \`ollanet prompt desk other:7b "hi"\`).
 Alias names are case-insensitive (stored lowercase). They take priority over a
 host with the same short name when used as the first token.
+Machine may be host:port for an OpenAI-compatible server (macbook:8000 for oMLX).
 
 Options:
   --json   Machine-readable output (list only)`;

@@ -13,6 +13,7 @@ function startMcp(sandbox) {
       OLLANET_LAST_SCAN: sandbox.lastScanFile,
       OLLANET_COMPARES_DIR: sandbox.comparesDir,
       OLLANET_HOSTS: "",
+      OLLANET_OPENAI_PORTS: "off",
       OLLAMA_KEEP_ALIVE: "",
       OLLAMA_TEMPERATURE: "",
       OLLAMA_SYSTEM: "",

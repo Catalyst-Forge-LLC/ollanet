@@ -23,9 +23,15 @@ ollanet scan --last         # replay last scan, no network
 
 `--lan` is opt-in. A host that answers is reachable. It is not automatically trusted.
 
+Scan also checks OpenAI-compatible ports: `8000` (oMLX, vLLM), `8080` (`llama-server`, `mlx_lm.server`, LocalAI), and `1234` (LM Studio). A bare machine name stays on Ollama when both answer. `macbook:8000` selects the other. `pull`, `show`, `rm`, and `ps` are Ollama-only.
+
+```bash
+ollanet prompt macbook:8000 "Hello from oMLX"
+```
+
 ## Put a model on a machine
 
-`pull` asks the named machine to download or update a library model. That host fetches it. `rm` deletes a model on that host.
+`pull` asks the named Ollama machine to download or update a library model. That host fetches it. `rm` deletes a model on that host. OpenAI-compatible servers have no pull, show, delete, or loaded-model API.
 
 ```bash
 ollanet pull studio gemma3:12b

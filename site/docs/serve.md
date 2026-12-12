@@ -46,7 +46,7 @@ Anything else under `/v1/` answers `401` without a valid token, then `404`. Fail
 }
 ```
 
-Hosts are grouped under an opaque label: a serve label (`ollanet serve label set <machine> <label>`), else the first alias pointing at that machine, else `host-1`, `host-2`, …. Only allow-listed model fields are copied. The catalog never includes hostnames, MagicDNS names, IPs, ports, OS, endpoints, scan failures, or file paths. Capabilities come from `/api/show` on each host when the catalog is built.
+Hosts are grouped under an opaque label: a serve label (`ollanet serve label set <machine> <label>`), else the first alias pointing at that machine, else `host-1`, `host-2`, …. Ollama and OpenAI-compatible servers from the scan are both listed. Only allow-listed model fields are copied. The catalog never includes hostnames, MagicDNS names, IPs, ports, OS, endpoints, backends, scan failures, or file paths. Capabilities come from `/api/show` on Ollama hosts when the catalog is built. OpenAI-compatible entries omit capabilities.
 
 The catalog starts from the last saved scan (`ollanet scan`) and re-scans every `--refresh` interval (default `10m`, `off` to never re-scan). With no saved scan and `--refresh off`, the catalog is empty.
 

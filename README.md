@@ -35,7 +35,14 @@ Host-first: `ollanet <cmd> <machine> …`. The machine is a MagicDNS name, a con
 
 ## Three jobs
 
-**Discover.** Probe localhost, config, env, and Tailscale. `--lan` is an opt-in TCP sweep of your subnet on port `11434`.
+**Discover.** Probe localhost, config, env, and Tailscale for Ollama on port `11434`. The same hosts are also checked for local OpenAI-compatible servers on `8000` (oMLX, vLLM), `8080` (`llama-server`, `mlx_lm.server`, LocalAI), and `1234` (LM Studio). `--lan` is an opt-in TCP sweep of your subnet on the Ollama port.
+
+```bash
+ollanet prompt macbook:8000 "Hello from oMLX"
+ollanet compare macbook:8000 model-a model-b --prompt "Explain MagicDNS"
+```
+
+`discovery.openaiPorts` or `OLLANET_OPENAI_PORTS` (a comma list, or `off`) changes those extra ports — add `1337` for Jan or `30000` for SGLang, or disable them. A `config.hosts` entry can set `backend` (or `protocol`) to `"openai"`, plus `port` and `apiKey` / `apiKeyEnv` when the server requires a bearer token. `pull`, `show`, `rm`, and `ps` stay Ollama-only.
 
 **Manage.** `pull`, `show`, `rm`, and `ps` on a named machine. Comparisons and benches are deeper workflows on [ollanet.dev/docs](https://ollanet.dev/docs).
 
@@ -43,7 +50,7 @@ Host-first: `ollanet <cmd> <machine> …`. The machine is a MagicDNS name, a con
 
 ## Reachability and trust
 
-ollanet talks to Ollama endpoints you configure or select. Prompts go only to the host you pick, and ollanet sends no telemetry. A scan lists any Ollama host that answers on your network, including ones someone else runs, so only use hosts you set up or know. A scan that gets an answer means the port responded. It does not mean you should send prompts or pull models there. Authentication and network protection depend on how that Ollama host is deployed. Discovery is not a security boundary, and a LAN is not inherently safe.
+ollanet talks to Ollama and OpenAI-compatible endpoints you configure or select. Prompts go only to the host you pick, and ollanet sends no telemetry. A scan lists any Ollama or OpenAI-compatible host that answers on your network, including ones someone else runs, so only use hosts you set up or know. A scan that gets an answer means the port responded. It does not mean you should send prompts or pull models there. Authentication and network protection depend on how that host is deployed. Discovery is not a security boundary, and a LAN is not inherently safe.
 
 ## Network effects
 
@@ -51,7 +58,7 @@ This package does not include vendor telemetry. Commands still cause network tra
 
 | Operation | Client sends | Remote host may do | Stored where |
 | --- | --- | --- | --- |
-| `scan` | Health and model-list probes to discovered or configured hosts | Answer with tags | Last scan on this machine (`last-scan.json`) |
+| `scan` | Ollama `/api/tags` probes, plus `GET /v1/models` on OpenAI-compatible ports | Answer with tags or a model list | Last scan on this machine (`last-scan.json`) |
 | `scan --lan` | Extra TCP probes on local `/24`s, port `11434` | Same, if something answers | Same |
 | `prompt`, `compare`, `bench` | Prompt text, and prior turns when you continue a chat | Run inference | Chats, compares, or benches on this machine unless you pass `--no-save` |
 | `pull` | `POST /api/pull` | Fetch the model from the Ollama registry onto that host | Model files on the remote host |
@@ -59,7 +66,7 @@ This package does not include vendor telemetry. Commands still cause network tra
 | `rm` | Delete request (`--yes`) | Remove that model from the host | Model removed on the remote host |
 | `alias` | None to Ollama | None | Local `config.json` |
 | `chats` | None to Ollama | None | Reads local transcripts |
-| `serve` | Tag and metadata probes when it refreshes | Answer with tags and model metadata | Token hashes in `~/.ollanet/serve.json` |
+| `serve` | `/api/tags`, `/v1/models`, and Ollama `/api/show` when it refreshes | Answer with model metadata | Token hashes in `~/.ollanet/serve.json` |
 
 Other machines see a saved chat only if they share the responses directory (or the same `~/.ollanet/` when installed). This table covers the operations inspected in this repo. It does not prove every possible data path is listed.
 
