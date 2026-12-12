@@ -8,11 +8,15 @@ import { configFromPartial, loadConfig, type AppConfig } from "./config.ts";
 import {
   discoverHosts,
   envInt,
+  hostBackend,
   ollamaBaseUrl,
   ollamaPort,
+  resolveOpenAIPorts,
   shortName,
   type HostTarget,
+  type InferenceBackend,
 } from "./hosts.ts";
+import { probeOpenAIModels, ProbeFailure } from "./openai.ts";
 import { lastScanPath, loadLastScan, saveLastScan, type StoredScan } from "./scan-store.ts";
 import { looksTuned } from "./tuned.ts";
 import { isHelpFlag, printHelp } from "./argv.ts";
@@ -47,6 +51,7 @@ interface ScanResult {
   error?: string;
   code?: ScanFailureCode;
   url: string;
+  runner?: string;
 }
 
 function formatBytes(bytes: number | undefined): string {
@@ -61,7 +66,22 @@ function formatBytes(bytes: number | undefined): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-async function fetchModels(host: HostTarget): Promise<{ models: OllamaModel[]; url: string }> {
+async function fetchModels(
+  host: HostTarget,
+): Promise<{ models: OllamaModel[]; url: string; runner?: string }> {
+  if (hostBackend(host) === "openai") {
+    try {
+      const probed = await probeOpenAIModels(host, scanTimeoutMs());
+      return {
+        models: probed.ids.map((id) => ({ name: id })),
+        url: probed.url,
+        runner: probed.runner,
+      };
+    } catch (err) {
+      if (err instanceof ProbeFailure) throw new ProbeError(err.message, err.code);
+      throw err;
+    }
+  }
   const url = `${ollamaBaseUrl(host)}/api/tags`;
   const timeoutMs = scanTimeoutMs();
   const controller = new AbortController();
@@ -113,13 +133,16 @@ async function mapPool<T, R>(
 }
 
 async function scanHost(host: HostTarget): Promise<ScanResult> {
-  const url = `${ollamaBaseUrl(host)}/api/tags`;
+  const url =
+    hostBackend(host) === "openai"
+      ? `${ollamaBaseUrl(host)}/v1/models`
+      : `${ollamaBaseUrl(host)}/api/tags`;
   if (!host.online && !host.isSelf && host.source === "tailscale") {
     return { host, ok: false, models: [], error: "offline", code: "offline", url };
   }
   try {
-    const { models } = await fetchModels(host);
-    return { host, ok: true, models, url };
+    const { models, url: probedUrl, runner } = await fetchModels(host);
+    return { host, ok: true, models, url: probedUrl, runner };
   } catch (err) {
     const { error, code } = describeProbeError(err, scanTimeoutMs());
     return { host, ok: false, models: [], error, code, url };
@@ -157,7 +180,9 @@ export function describeProbeError(
   err: unknown,
   timeoutMs: number,
 ): { error: string; code: ScanFailureCode } {
-  if (err instanceof ProbeError) return { error: err.message, code: err.code };
+  if (err instanceof ProbeError || err instanceof ProbeFailure) {
+    return { error: err.message, code: err.code };
+  }
   const name = err instanceof Error ? err.name : "";
   const message = err instanceof Error ? err.message : String(err);
   if (name === "AbortError" || name === "TimeoutError" || message.toLowerCase().includes("abort")) {
@@ -220,7 +245,14 @@ function printPayload(payload: ScanPayload, cached?: StoredScan): void {
 
   console.log(`Network: ${payload.network}`);
   console.log(`Discovery: ${payload.sources.join(", ") || "none"}`);
-  console.log(`Probing Ollama on ${payload.scanned} host(s)\n`);
+  const extraPorts = payload.openai_ports ?? [];
+  if (extraPorts.length === 0) {
+    console.log(`Probing Ollama on ${payload.scanned} host(s)\n`);
+  } else {
+    console.log(
+      `Probing Ollama on port ${payload.port}; OpenAI-compatible ports ${extraPorts.join(", ")}\n`,
+    );
+  }
 
   if (payload.servers.length === 0) {
     console.log("No Ollama servers found.");
@@ -241,6 +273,10 @@ function printPayload(payload: ScanPayload, cached?: StoredScan): void {
     console.log(`${label}${selfTag}`);
     console.log(`  IP: ${server.ip}${also}  source: ${server.source}  OS: ${server.os}`);
     console.log(`  Endpoint: ${server.endpoint}`);
+    if (server.backend) {
+      const hint = server.runner ? `${server.backend} (${server.runner})` : server.backend;
+      console.log(`  Backend: ${hint}`);
+    }
     if (server.models.length === 0) {
       console.log("  Models: (none)");
     } else {
@@ -257,9 +293,16 @@ function printPayload(payload: ScanPayload, cached?: StoredScan): void {
     console.log("");
   }
 
-  console.log(
-    `Found ${payload.servers.length} Ollama server(s) with ${payload.servers.reduce((n, s) => n + s.models.length, 0)} model entrie(s).`,
-  );
+  const modelCount = payload.servers.reduce((n, s) => n + s.models.length, 0);
+  const openaiCount = payload.servers.filter((s) => s.backend === "openai").length;
+  const ollamaCount = payload.servers.length - openaiCount;
+  const summary =
+    openaiCount === 0
+      ? `Found ${payload.servers.length} Ollama server(s) with ${modelCount} model entrie(s).`
+      : ollamaCount === 0
+        ? `Found ${openaiCount} OpenAI-compatible server(s) with ${modelCount} model entrie(s).`
+        : `Found ${payload.servers.length} server(s) (${ollamaCount} Ollama, ${openaiCount} OpenAI-compatible) with ${modelCount} model entrie(s).`;
+  console.log(summary);
   printFailures(payload);
 }
 
@@ -291,6 +334,10 @@ export interface ScannedServer {
   source: string;
   self: boolean;
   endpoint: string;
+  /** `"ollama"` or `"openai"`. Absent on scans saved before OpenAI-compatible discovery. */
+  backend?: InferenceBackend;
+  /** Best-effort server name (`omlx`, `vllm`, `llama.cpp`, …) when the reply says so. */
+  runner?: string;
   models: Array<{
     name: string;
     size?: number;
@@ -316,6 +363,7 @@ export type ScanFailureCode =
   | "dns"
   | "http"
   | "not-ollama"
+  | "not-openai"
   | "offline"
   | "error";
 
@@ -335,20 +383,33 @@ export interface ScanPayload {
   sources: string[];
   port: number;
   scanned: number;
+  /**
+   * OpenAI-compatible ports that were probed in addition to `port`.
+   * Empty or absent means those probes were disabled. Saved scans from
+   * before this field existed omit it.
+   */
+  openai_ports?: number[];
   servers: ScannedServer[];
   failures?: ScanFailure[];
+}
+
+function visibleResult(result: ScanResult): boolean {
+  return result.ok || !result.host.supplemental;
 }
 
 function toPayload(
   results: ScanResult[],
   networkLabel: string,
   sources: string[],
+  openaiPorts: number[],
 ): ScanPayload {
+  const visible = results.filter(visibleResult);
   return {
     network: networkLabel,
     sources,
     port: ollamaPort(),
-    scanned: results.length,
+    scanned: visible.length,
+    openai_ports: openaiPorts,
     servers: results
       .filter((r) => r.ok)
       .map((r) => ({
@@ -360,7 +421,9 @@ function toPayload(
         os: r.host.os,
         source: r.host.source,
         self: r.host.isSelf,
-        endpoint: ollamaBaseUrl(r.host),
+        endpoint: r.url.replace(/\/(?:api\/tags|v1\/models)$/, ""),
+        backend: hostBackend(r.host),
+        ...(r.runner ? { runner: r.runner } : {}),
         models: r.models.map((m) => ({
           name: m.name,
           size: m.size,
@@ -372,7 +435,7 @@ function toPayload(
         })),
       })),
     failures: results
-      .filter((r) => !r.ok)
+      .filter((r) => !r.ok && !r.host.supplemental)
       .map((r) => ({
         name: shortName(r.host),
         ip: r.host.ip,
@@ -400,7 +463,7 @@ export async function scanNetwork(options: ScanOptions = {}): Promise<ScanPayloa
   }
 
   const results = await mapPool(hosts, scanConcurrency(), scanHost);
-  const payload = toPayload(results, networkLabel, sources);
+  const payload = toPayload(results, networkLabel, sources, resolveOpenAIPorts(config.discovery.openaiPorts));
   const shouldSave = options.save ?? options.config == null;
   if (shouldSave) {
     await saveLastScan(payload, {
@@ -422,7 +485,14 @@ Examples:
   ollanet scan --json
 
 Discovers Ollama hosts (localhost, config, OLLANET_HOSTS, Tailscale) and lists
-models. --lan is an opt-in TCP sweep of local /24s on port 11434.
+models. Also probes OpenAI-compatible servers on ports 8000 (oMLX, vLLM),
+8080 (llama-server, mlx_lm.server, LocalAI), and 1234 (LM Studio) via
+GET /v1/models. Set discovery.openaiPorts or OLLANET_OPENAI_PORTS (comma list,
+or "off") to change or disable those ports. A host entry may set
+backend (or protocol) to "openai", plus port and apiKey / apiKeyEnv.
+Refused or non-LLM answers on the extra ports are hidden; explicit hosts
+and Ollama's port are still reported. --lan is an opt-in TCP sweep of
+local /24s on the Ollama port.
 
 Options:
   --json     Machine-readable output

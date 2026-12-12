@@ -2,6 +2,9 @@
  * Shared Ollama /api/chat client used by prompt and bench.
  */
 import type { GenerateSettings } from "./config.ts";
+import type { InferenceBackend, HostTarget } from "./hosts.ts";
+import { hostBackend, ollamaBaseUrl } from "./hosts.ts";
+import { openAIChat, probeOpenAIModels } from "./openai.ts";
 
 export interface ChatChunk {
   model?: string;
@@ -26,6 +29,10 @@ export interface OllamaChatOptions {
   writeStdout: boolean;
   /** Timeout in ms; 0 = none. */
   timeoutMs: number;
+  /** Default `"ollama"`. `"openai"` posts to `/v1/chat/completions`. */
+  backend?: InferenceBackend;
+  /** Bearer token for an OpenAI-compatible server. */
+  apiKey?: string;
 }
 
 export interface OllamaChatResult {
@@ -53,8 +60,9 @@ function parseChunk(url: string, raw: string): ChatChunk {
   }
 }
 
-/** POST /api/chat with optional streaming and AbortSignal timeout. */
+/** POST /api/chat, or `/v1/chat/completions` when `backend` is `"openai"`. */
 export async function ollamaChat(opts: OllamaChatOptions): Promise<OllamaChatResult> {
+  if (opts.backend === "openai") return openAIChat(opts);
   const url = `${opts.baseUrl}/api/chat`;
   // Default think:false — thinking models otherwise burn num_predict on hidden reasoning.
   const think = opts.settings.think === true;
@@ -206,6 +214,16 @@ export async function ollamaTags(
   const url = `${baseUrl}/api/tags`;
   const body = await ollamaGetJson<{ models?: OllamaModelInfo[] }>(url, timeoutMs);
   return body.models ?? [];
+}
+
+/** Model ids for either an Ollama host (`/api/tags`) or an OpenAI-compatible host (`/v1/models`). */
+export async function listModelIdsForHost(host: HostTarget, timeoutMs: number): Promise<string[]> {
+  if (hostBackend(host) === "openai") {
+    const probed = await probeOpenAIModels(host, timeoutMs);
+    return probed.ids;
+  }
+  const tags = await ollamaTags(ollamaBaseUrl(host), timeoutMs);
+  return tags.map((model) => model.name);
 }
 
 export interface OllamaShowInfo {

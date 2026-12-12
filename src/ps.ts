@@ -9,10 +9,12 @@ import { configFromPartial, expandMachineModel, loadConfig, type AppConfig } fro
 import {
   discoverHosts,
   envInt,
+  hostBackend,
   ollamaBaseUrl,
   shortName,
   type HostTarget,
 } from "./hosts.ts";
+import { assertOllamaOnly } from "./openai.ts";
 import { ollamaPs, ollamaPsRequired, type PsModel } from "./ollama-chat.ts";
 import { failUsage, isHelpFlag, printHelp, takeFlag } from "./argv.ts";
 import { resolveTarget } from "./target.ts";
@@ -35,6 +37,7 @@ Examples:
 
 scan lists models on disk. ps lists what is loaded and the CPU/GPU split
 (same rule as ollama ps: size_vram / size). An alias name resolves to its machine.
+Ollama-only: OpenAI-compatible servers do not report loaded models.
 
 Options:
   --machine <name>   One host (default: every discovered host)
@@ -180,6 +183,7 @@ export async function listLoaded(opts: PsOptions = {}): Promise<PsResult> {
   const timeoutMs = opts.timeoutMs ?? psTimeoutMs();
   if (opts.machine?.trim()) {
     const host = await resolveTarget(opts.machine, opts.config);
+    assertOllamaOnly(host, "ps");
     const row = await psHost(host, timeoutMs, true);
     if (!row.ok) throw new Error(row.error ?? `ps failed on ${row.machine}`);
     return { hosts: [row] };
@@ -192,6 +196,7 @@ export async function listLoaded(opts: PsOptions = {}): Promise<PsResult> {
   });
   const rows = await Promise.all(
     hosts
+      .filter((h) => hostBackend(h) !== "openai")
       .filter((h) => h.online || h.isSelf || h.source !== "tailscale")
       .map((h) => psHost(h, timeoutMs, false)),
   );

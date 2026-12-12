@@ -98,7 +98,7 @@ describe("scanNetwork library contract", () => {
         lanScan: false,
         config: {
           hosts: [{ name: "studio", host: "127.0.0.1", port: mock.port }],
-          discovery: { localhost: false, tailscale: false, lan: false },
+          discovery: { localhost: false, tailscale: false, lan: false, openaiPorts: [] },
         },
       });
       assert.equal(payload.servers.length, 1);
@@ -125,7 +125,7 @@ describe("scanNetwork library contract", () => {
         lanScan: false,
         config: {
           hosts: [{ name: "studio", host: "127.0.0.1", port: ${mock.port} }],
-          discovery: { localhost: false, tailscale: false, lan: false },
+          discovery: { localhost: false, tailscale: false, lan: false, openaiPorts: [] },
         },
       });
       console.log(JSON.stringify(payload.servers.map((s) => s.hostname)));

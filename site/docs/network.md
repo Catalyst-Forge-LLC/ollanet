@@ -10,7 +10,7 @@ This package does not include vendor telemetry. Commands still cause network tra
 
 | Operation | Client sends | Remote host may do | Stored where | Changes the remote host? |
 | --- | --- | --- | --- | --- |
-| `scan` | Health and model-list probes | Answer with tags | Last scan on this machine | No |
+| `scan` | Ollama `/api/tags`, plus `GET /v1/models` on the OpenAI-compatible ports | Answer with tags or a model list | Last scan on this machine | No |
 | `scan --lan` | Extra TCP probes on local `/24`s, port `11434` | Same, if something answers | Same | No |
 | `prompt` | Prompt text, plus prior turns when you continue a chat | Run inference | `responses/<hash>.json` unless `--no-save` | No model install or delete |
 | `compare` | The same prompt to 2–5 models | Run inference | `compares/` unless `--no-save` | No, unless you pass `--unload` |

@@ -10,6 +10,7 @@
 import type { AppConfig } from "./config.ts";
 import { expandMachineModel, loadConfig } from "./config.ts";
 import { envInt, ollamaBaseUrl, shortName } from "./hosts.ts";
+import { assertOllamaOnly } from "./openai.ts";
 import { ollamaPull, type PullChunk } from "./ollama-chat.ts";
 import { failUsage, isHelpFlag, isQuiet, printHelp, takeFlag } from "./argv.ts";
 import { resolveTarget } from "./target.ts";
@@ -34,6 +35,7 @@ Examples:
 The named machine downloads the model onto its own disk. ollanet does not
 upload weights. Re-pulling the same name updates it when the registry has a
 newer digest. A single alias name expands to that alias's machine + model.
+Ollama-only: OpenAI-compatible servers (oMLX, vLLM, LM Studio, …) have no pull API.
 
 Options:
   --machine <name>   Host (discovered name, MagicDNS, hostname, or IP[:port])
@@ -180,6 +182,7 @@ export async function pullModel(opts: PullOptions): Promise<PullResult> {
   if (!model) throw new Error("Model is required.");
 
   const host = await resolveTarget(machineQuery, opts.config);
+  assertOllamaOnly(host, "pull");
 
   const writeProgress = opts.writeStdout !== false;
   const quiet = opts.quiet === true || !writeProgress;

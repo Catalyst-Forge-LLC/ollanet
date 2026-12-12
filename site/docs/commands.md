@@ -4,11 +4,11 @@ title: Commands
 
 | Command | Description |
 |---|---|
-| `ollanet scan` | Probe hosts + list models |
-| `ollanet pull <machine> <model>` | Download / update a library model on that host |
-| `ollanet show <machine> <model>` | Inspect Modelfile / params / capabilities |
-| `ollanet rm <machine> <model> --yes` | Delete a model from that host’s disk |
-| `ollanet ps [machine]` | Models loaded in VRAM, with CPU/GPU % |
+| `ollanet scan` | Probe Ollama and OpenAI-compatible hosts + list models |
+| `ollanet pull <machine> <model>` | Download / update a library model on that Ollama host |
+| `ollanet show <machine> <model>` | Inspect Modelfile / params / capabilities (Ollama-only) |
+| `ollanet rm <machine> <model> --yes` | Delete a model from that Ollama host’s disk |
+| `ollanet ps [machine]` | Models loaded in VRAM, with CPU/GPU % (Ollama-only) |
 | `ollanet prompt …` | Send a prompt / continue a chat |
 | `ollanet compare …` | Same prompt on 2–5 models |
 | `ollanet chats` | List or inspect saved transcripts |

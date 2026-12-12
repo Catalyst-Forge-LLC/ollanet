@@ -8,7 +8,7 @@ ollanet prompt --chat <hash> <prompt...>
 ollanet prompt <machine|ip> --file <path.txt|.md>
 ```
 
-Machine can be a discovered name, hostname, FQDN, IP (`192.168.1.50`, `host:11434`), or an **alias** from `ollanet alias` / `config.aliases`. Direct addresses work even if they were never scanned.
+Machine can be a discovered name, hostname, FQDN, IP (`192.168.1.50`, `host:11434`, `macbook:8000`), or an **alias** from `ollanet alias` / `config.aliases`. Direct addresses work even if they were never scanned. `host:8000` talks to an OpenAI-compatible server (oMLX, vLLM, llama-server, LM Studio). A bare machine name stays on Ollama when both are up; a model that exists only on the other server selects that server.
 
 ```bash
 ollanet alias add desk studio gemma3:12b

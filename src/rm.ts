@@ -6,6 +6,7 @@
 
 import { createInterface } from "node:readline";
 import { envInt, ollamaBaseUrl, shortName } from "./hosts.ts";
+import { assertOllamaOnly } from "./openai.ts";
 import { ollamaDelete } from "./ollama-chat.ts";
 import { failUsage, isHelpFlag, printHelp, takeFlag } from "./argv.ts";
 import { resolveTarget } from "./target.ts";
@@ -29,6 +30,7 @@ Examples:
 Deletes the named model from that host's disk (POST /api/delete).
 Non-interactive use (pipes, MCP, CI) requires --yes / confirm: true.
 A single alias name expands to that alias's machine + model.
+Ollama-only: OpenAI-compatible servers do not implement model delete.
 
 Options:
   --machine <name>   Host (discovered name, MagicDNS, hostname, or IP[:port])
@@ -128,8 +130,9 @@ export async function removeModel(opts: RemoveOptions): Promise<RemoveResult> {
   const machineQuery = (opts.machine ?? "").trim();
   if (!machineQuery) throw new Error("Machine is required.");
   if (!model) throw new Error("Model is required.");
-  await confirmDelete(machineQuery, model, opts.yes === true);
   const host = await resolveTarget(machineQuery, opts.config);
+  assertOllamaOnly(host, "rm");
+  await confirmDelete(machineQuery, model, opts.yes === true);
   await ollamaDelete(ollamaBaseUrl(host), model, opts.timeoutMs ?? rmTimeoutMs());
   return {
     machine: shortName(host),

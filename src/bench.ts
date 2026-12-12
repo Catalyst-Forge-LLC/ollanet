@@ -21,7 +21,15 @@ import {
 } from "./bench-suite.ts";
 import { benchmarksDir, newBenchId, saveBenchmark } from "./bench-store.ts";
 import { readFile } from "node:fs/promises";
-import { envInt, ollamaBaseUrl, shortName, type HostTarget } from "./hosts.ts";
+import {
+  envInt,
+  hostBackend,
+  ollamaBaseUrl,
+  resolveApiKey,
+  shortName,
+  type HostTarget,
+  type InferenceBackend,
+} from "./hosts.ts";
 import {
   consumeSettingsFlag,
   failUsage,
@@ -38,6 +46,7 @@ import {
   contextLengthForModel,
   isCompletionCapable,
   isVisionCapable,
+  listModelIdsForHost,
   ollamaChat,
   ollamaShow,
   ollamaTags,
@@ -122,6 +131,9 @@ Examples:
 Fixed suite (not compare). Checks run once; 256-token throughput repeats --runs times.
 Median tok/s excludes early-stops. Unload is between models, not between repeats.
 full adds json/reason checks plus one 1024-token prose generation (tok/s long).
+Works on Ollama and OpenAI-compatible servers (oMLX, vLLM, llama-server, LM Studio).
+tok/s uses response usage and streaming chunk timings. --cold-load and unload are
+Ollama-only. Target host:port (for example macbook:8000) when a machine runs both.
 
 Options:
   --all                 Every completion-capable model from /api/tags
@@ -359,7 +371,9 @@ function parseArgs(argv: string[]) {
 async function fetchCapabilities(
   baseUrl: string,
   name: string,
+  backend: InferenceBackend,
 ): Promise<string[] | undefined> {
+  if (backend === "openai") return undefined;
   try {
     const shown = await ollamaShow(baseUrl, name, Math.min(BENCH_TIMEOUT_MS, 10_000));
     if (!shown || !("capabilities" in shown) || shown.capabilities == null) {
@@ -375,7 +389,15 @@ async function runColdLoad(
   baseUrl: string,
   model: string,
   keepAlive: GenerateSettings["keep_alive"],
+  backend: InferenceBackend,
 ): Promise<ModelResult["cold_load"]> {
+  if (backend === "openai") {
+    return {
+      load_ms: 0,
+      error: "cold-load is Ollama-only and is not supported on OpenAI-compatible hosts",
+      ps_poll_ms: 0,
+    };
+  }
   const started = Date.now();
   try {
     let ps = await ollamaPs(baseUrl, 5000);
@@ -424,6 +446,8 @@ async function runColdLoad(
 
 async function runCaseAttempt(opts: {
   baseUrl: string;
+  backend: InferenceBackend;
+  apiKey?: string;
   model: string;
   caseDef: BenchCase;
   run: number;
@@ -446,9 +470,11 @@ async function runCaseAttempt(opts: {
   try {
     const { content, chunk } = await ollamaChat({
       baseUrl: opts.baseUrl,
+      backend: opts.backend,
+      apiKey: opts.apiKey,
       model: opts.model,
       messages: [{ role: "user", content: opts.caseDef.prompt }],
-      stream: false,
+      stream: opts.backend === "openai",
       writeStdout: false,
       timeoutMs: attemptTimeoutMs(numPredict),
       settings,
@@ -473,8 +499,10 @@ async function runCaseAttempt(opts: {
       try {
         const judged = await ollamaChat({
           baseUrl: opts.baseUrl,
+          backend: opts.backend,
+          apiKey: opts.apiKey,
           model: opts.judgeModel,
-          stream: false,
+          stream: opts.backend === "openai",
           writeStdout: false,
           timeoutMs: BENCH_TIMEOUT_MS,
           settings: { temperature: 0, seed: 0, num_predict: 8, think: false },
@@ -705,11 +733,22 @@ export async function main(): Promise<void> {
       models = [alias.model];
     }
   }
-  const host = await resolveTarget(machineQuery, config);
+  const host = await resolveTarget(
+    machineQuery,
+    config,
+    !parsed.all && models.length > 0 ? models : undefined,
+  );
   const baseUrl = ollamaBaseUrl(host);
+  const backend = hostBackend(host);
+  const apiKey = resolveApiKey(host);
   const machineLabel = shortName(host);
 
-  const tags = await ollamaTags(baseUrl, Math.min(BENCH_TIMEOUT_MS, 15_000));
+  const tags: OllamaModelInfo[] =
+    backend === "openai"
+      ? (await listModelIdsForHost(host, Math.min(BENCH_TIMEOUT_MS, 15_000))).map((name) => ({
+          name,
+        }))
+      : await ollamaTags(baseUrl, Math.min(BENCH_TIMEOUT_MS, 15_000));
   if (tags.length === 0) {
     throw new Error(`No models on ${machineLabel} (${baseUrl})`);
   }
@@ -720,7 +759,7 @@ export async function main(): Promise<void> {
 
   if (parsed.all) {
     for (const t of tags) {
-      const caps = await fetchCapabilities(baseUrl, t.name);
+      const caps = await fetchCapabilities(baseUrl, t.name, backend);
       if (!isCompletionCapable(caps)) {
         skipped.push({ name: t.name, reason: "non-completion", capabilities: caps ?? [] });
         continue;
@@ -741,7 +780,7 @@ export async function main(): Promise<void> {
         console.error(`Unknown model "${q}". Available: ${tagNames.join(", ")}`);
         process.exit(1);
       }
-      const caps = await fetchCapabilities(baseUrl, resolved);
+      const caps = await fetchCapabilities(baseUrl, resolved, backend);
       if (!isCompletionCapable(caps)) {
         console.error(
           `Model "${resolved}" is not completion-capable (${(caps ?? []).join(", ") || "none"}).`,
@@ -763,7 +802,7 @@ export async function main(): Promise<void> {
       console.error(`Default model "${def}" not found on host. Available: ${tagNames.join(", ")}`);
       process.exit(1);
     }
-    const caps = await fetchCapabilities(baseUrl, name);
+    const caps = await fetchCapabilities(baseUrl, name, backend);
     if (!isCompletionCapable(caps)) {
       console.error(`Default model "${name}" is not completion-capable.`);
       process.exit(1);
@@ -856,21 +895,21 @@ export async function main(): Promise<void> {
 
   if (parsed.settings.think === true) {
     for (const name of selected) {
-      const caps = await fetchCapabilities(baseUrl, name);
+      const caps = await fetchCapabilities(baseUrl, name, backend);
       if (shouldWarnNoThinking(caps)) {
         console.error(`Warning: ${name} has no thinking capability; --think may 400.`);
       }
     }
   }
 
-  const ollamaVer = await ollamaVersion(baseUrl, 5000);
+  const ollamaVer = backend === "openai" ? undefined : await ollamaVersion(baseUrl, 5000);
   const modelResults: ModelResult[] = [];
   let anyError = false;
 
   for (let mi = 0; mi < selected.length; mi += 1) {
     const model = selected[mi]!;
     const info = tags.find((t) => t.name === model);
-    const caps = await fetchCapabilities(baseUrl, model);
+    const caps = await fetchCapabilities(baseUrl, model, backend);
     const selfJudge = Boolean(judgeModel && judgeModel === model);
 
     if (!parsed.json && showProgress()) {
@@ -878,7 +917,7 @@ export async function main(): Promise<void> {
     }
 
     const cold: ModelResult["cold_load"] = parsed.coldLoad
-      ? await runColdLoad(baseUrl, model, baseSettings.keep_alive)
+      ? await runColdLoad(baseUrl, model, baseSettings.keep_alive, backend)
       : null;
     if (cold?.error) anyError = true;
 
@@ -886,9 +925,11 @@ export async function main(): Promise<void> {
       try {
         await ollamaChat({
           baseUrl,
+          backend,
+          apiKey,
           model,
           messages: [{ role: "user", content: "hi" }],
-          stream: false,
+          stream: backend === "openai",
           writeStdout: false,
           timeoutMs: BENCH_TIMEOUT_MS,
           settings: mergeSettings(baseSettings, {
@@ -914,6 +955,8 @@ export async function main(): Promise<void> {
         const discarded = discardFirst && i === 0;
         const attempt = await runCaseAttempt({
           baseUrl,
+          backend,
+          apiKey,
           model,
           caseDef,
           run: discarded ? 0 : discardFirst ? i : i + 1,
@@ -935,7 +978,7 @@ export async function main(): Promise<void> {
     }
 
     // Capture VRAM + context while still loaded (after timed cases, before unload).
-    const ps = await ollamaPs(baseUrl, 5000);
+    const ps = backend === "openai" ? [] : await ollamaPs(baseUrl, 5000);
     const summary = summarizeModel(cases, cold, selfJudge);
     if (cold && !cold.error && cold.load_ms > 0) {
       summary.load_ms = cold.load_ms;
@@ -963,7 +1006,7 @@ export async function main(): Promise<void> {
 
     // Unload before next model when ≥2 models remain after this one / multi-model run.
     // --hot keeps weights resident so the discarded first shot warms the rest.
-    if (!parsed.hot && selected.length >= 2 && mi < selected.length - 1) {
+    if (backend !== "openai" && !parsed.hot && selected.length >= 2 && mi < selected.length - 1) {
       try {
         await ollamaUnload(baseUrl, model, BENCH_TIMEOUT_MS);
         await waitUntilUnloaded(baseUrl, model, UNLOAD_WAIT_MS);

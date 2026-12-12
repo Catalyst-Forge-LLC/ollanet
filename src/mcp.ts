@@ -85,7 +85,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "ollanet_scan",
     description:
-      "Discover configured or selected Ollama hosts and list their models. " +
+      "Discover configured or selected Ollama and OpenAI-compatible hosts (oMLX, vLLM, llama-server, LM Studio) and list their models. " +
       "A responding host is reachable, not automatically trusted. " +
       "Optional LAN TCP scan is off unless lan=true (CLI --lan). " +
       "all=true also lists offline Tailscale peers as offline (they are not probed).",
@@ -112,7 +112,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "ollanet_prompt",
     description:
-      "Send a prompt to an Ollama host on the network (or continue a saved chat by id). " +
+      "Send a prompt to an Ollama or OpenAI-compatible host on the network (or continue a saved chat by id). " +
       "Returns the assistant reply and chat_id for follow-ups. " +
       "Machine can be a discovered name, MagicDNS name, hostname, or IP[:port].",
     inputSchema: {
@@ -164,7 +164,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "ollanet_compare",
     description:
-      "Head-to-head: run the same prompt on 2–5 models on one Ollama host. " +
+      "Head-to-head: run the same prompt on 2–5 models on one Ollama or OpenAI-compatible host. " +
       "Returns a summary plus saved markdown/JSON paths. " +
       "Omit prompt/file to use the built-in mesh-host tasting prompt. " +
       "Machine is a discovered name, MagicDNS name, hostname, or IP[:port].",

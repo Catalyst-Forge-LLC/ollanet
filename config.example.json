@@ -3,7 +3,8 @@
   "discovery": {
     "localhost": true,
     "tailscale": true,
-    "lan": false
+    "lan": false,
+    "openaiPorts": [8000, 8080, 1234]
   },
   "defaultModels": {
     "studio": "gemma4:12b",

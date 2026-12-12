@@ -40,12 +40,16 @@ import {
 import {
   envInt,
   findDiscoveredHost,
+  hostBackend,
+  machineRef,
   ollamaBaseUrl,
+  resolveApiKey,
   resolveHost,
   shortName,
   type HostTarget,
 } from "./hosts.ts";
-import { ollamaChat } from "./ollama-chat.ts";
+import { listModelIdsForHost, ollamaChat, type OllamaChatOptions } from "./ollama-chat.ts";
+import { modelNameMatches } from "./openai.ts";
 import { assemblePrompt, readPromptFile } from "./prompt-input.ts";
 import {
   consumeSettingsFlag,
@@ -85,6 +89,11 @@ can continue later with --chat. Use --no-save to skip persistence.
 The first token may be an alias from config (\`ollanet alias\`) instead of a
 machine name — that fills both host and model unless you pass --model / a
 positional model.
+
+OpenAI-compatible servers (oMLX, vLLM, llama-server, LM Studio) use the same
+command. Target one with host:port (\`macbook:8000\`) or a model that exists
+only on that server. Bearer auth comes from the host's apiKey / apiKeyEnv or
+OLLANET_OPENAI_API_KEY.
 
 Config: ${configPath()}
 Precedence: CLI > env > machineDefaults > defaults
@@ -127,55 +136,54 @@ function looksLikeModel(value: string): boolean {
   return /^[a-z0-9][a-z0-9._-]*([/:@][a-z0-9._-]+)+$/i.test(v);
 }
 
-function modelNameMatches(available: string[], candidate: string): boolean {
-  const c = candidate.toLowerCase();
-  return available.some((name) => {
-    const n = name.toLowerCase();
-    return n === c || n.startsWith(`${c}:`) || c.startsWith(`${n}:`);
-  });
-}
-
 async function listModelNames(host: HostTarget): Promise<string[] | null> {
-  const url = `${ollamaBaseUrl(host)}/api/tags`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.min(promptTimeoutMs() || 2500, 5000));
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { models?: Array<{ name?: string }> };
-    return (body.models ?? []).map((m) => m.name).filter((n): n is string => Boolean(n));
+    return await listModelIdsForHost(host, Math.min(promptTimeoutMs() || 2500, 5000));
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
-/** Peel a leading model token only when it looks like one and exists on the host. */
+function chatRequest(
+  host: HostTarget,
+  opts: Omit<OllamaChatOptions, "baseUrl" | "backend" | "apiKey">,
+): OllamaChatOptions {
+  return {
+    ...opts,
+    baseUrl: ollamaBaseUrl(host),
+    backend: hostBackend(host),
+    apiKey: resolveApiKey(host),
+  };
+}
+
+/**
+ * Peel a leading model token when it exists on this host, or on another
+ * server on the same machine (Ollama beside oMLX). `refine` returns that
+ * other host when the candidate is only served there.
+ */
 async function maybePeelModel(
   host: HostTarget,
   promptParts: string[],
   fromStdin: string,
+  refine?: (model: string) => Promise<HostTarget | undefined>,
 ): Promise<{ model?: string; promptParts: string[] }> {
   if (promptParts.length === 0) return { promptParts };
   const candidate = promptParts[0]!;
   if (!looksLikeModel(candidate)) return { promptParts };
 
+  const peeled = { model: candidate, promptParts: promptParts.slice(1) };
   const names = await listModelNames(host);
   if (names) {
-    if (modelNameMatches(names, candidate)) {
-      return { model: candidate, promptParts: promptParts.slice(1) };
-    }
+    if (modelNameMatches(names, candidate)) return peeled;
+    const better = refine ? await refine(candidate) : undefined;
+    if (better && (better.ip !== host.ip || better.port !== host.port)) return peeled;
     return { promptParts };
   }
 
+  const better = refine ? await refine(candidate) : undefined;
+  if (better && (better.ip !== host.ip || better.port !== host.port)) return peeled;
   // Tags unavailable: only peel when something remains for the prompt body.
-  if (promptParts.length > 1 || fromStdin) {
-    return { model: candidate, promptParts: promptParts.slice(1) };
-  }
+  if (promptParts.length > 1 || fromStdin) return peeled;
   return { promptParts };
 }
 
@@ -344,6 +352,8 @@ export async function readPromptStdin(explicit: boolean): Promise<string> {
 
 async function generateTopic(opts: {
   baseUrl: string;
+  backend?: OllamaChatOptions["backend"];
+  apiKey?: string;
   model: string;
   prompt: string;
   settings: GenerateSettings;
@@ -352,6 +362,8 @@ async function generateTopic(opts: {
   try {
     const { content } = await ollamaChat({
       baseUrl: opts.baseUrl,
+      backend: opts.backend,
+      apiKey: opts.apiKey,
       model: opts.model,
       stream: false,
       writeStdout: false,
@@ -437,13 +449,26 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
   const alias = lookupAlias(config, machineQuery);
   if (alias) machineQuery = alias.machine;
 
-  const host: HostTarget = await resolveTarget(machineQuery, config);
+  let host: HostTarget = await resolveTarget(
+    machineQuery,
+    config,
+    opts.model ? [opts.model] : undefined,
+  );
 
   let peeledModel: string | undefined;
   if (!opts.chatId && !opts.model) {
-    const peeled = await maybePeelModel(host, promptParts, "");
+    const peeled = await maybePeelModel(host, promptParts, "", async (model) => {
+      try {
+        return await resolveTarget(machineQuery, config, [model]);
+      } catch {
+        return undefined;
+      }
+    });
     peeledModel = peeled.model;
     promptParts = peeled.promptParts;
+    if (peeled.model) {
+      host = await resolveTarget(machineQuery, config, [peeled.model]);
+    }
   }
 
   const promptText = promptParts.join(" ").trim();
@@ -475,7 +500,7 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
 
   if (!chat && save) {
     chat = createChat({
-      machine: shortName(host),
+      machine: machineRef(host),
       model,
       system: settings.system,
       topic: topicFromPrompt(promptText),
@@ -483,7 +508,7 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
     isNewChat = true;
   } else if (!chat) {
     chat = createChat({
-      machine: shortName(host),
+      machine: machineRef(host),
       model,
       system: settings.system,
     });
@@ -493,36 +518,40 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
       chat.system = opts.settings.system;
     }
     chat.model = model;
-    chat.machine = shortName(host);
+    chat.machine = machineRef(host);
   }
 
   appendMessage(chat, { role: "user", content: promptText });
 
   const baseUrl = ollamaBaseUrl(host);
+  const backend = hostBackend(host);
+  const apiKey = resolveApiKey(host);
   if (!quiet) {
     const src = opts.model ? "explicit" : chat && !isNewChat ? "chat" : "default";
     const extras = settingsSummary(settings);
     const chatTag = opts.chatId ? `  chat=${chat.id}` : "";
+    const backendTag = backend === "openai" ? "  backend=openai" : "";
     console.error(
-      `→ ${shortName(host)} (${host.ip})  model=${model}  [${src}]${chatTag}${extras ? `  ${extras}` : ""}`,
+      `→ ${machineRef(host)} (${host.ip})${backendTag}  model=${model}  [${src}]${chatTag}${extras ? `  ${extras}` : ""}`,
     );
   }
 
-  const { content, thinking, chunk } = await ollamaChat({
-    baseUrl,
-    model,
-    messages: toApiMessages(chat),
-    stream: writeStdout ? stream : false,
-    writeStdout,
-    timeoutMs: promptTimeoutMs(),
-    settings,
-  });
+  const { content, thinking, chunk } = await ollamaChat(
+    chatRequest(host, {
+      model,
+      messages: toApiMessages(chat),
+      stream: writeStdout ? stream : false,
+      writeStdout,
+      timeoutMs: promptTimeoutMs(),
+      settings,
+    }),
+  );
 
   appendMessage(chat, {
     role: "assistant",
     content,
     ...(thinking ? { thinking } : {}),
-    machine: shortName(host),
+    machine: machineRef(host),
     model,
     stats: {
       eval_count: chunk.eval_count,
@@ -535,6 +564,8 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
   if (isNewChat && save) {
     chat.topic = await generateTopic({
       baseUrl,
+      backend,
+      apiKey,
       model,
       prompt: promptText,
       settings,
@@ -555,7 +586,7 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
     topic: chat.topic,
     content,
     thinking: thinking || null,
-    machine: shortName(host),
+    machine: machineRef(host),
     model,
     ollama: chunk as Record<string, unknown>,
   };
@@ -612,7 +643,18 @@ export async function main(): Promise<void> {
       usage();
     }
     const host = resolveHost(targets, machineQuery);
-    const peeled = await maybePeelModel(host, promptParts, fromStdin || fromFile);
+    const peeled = await maybePeelModel(
+      host,
+      promptParts,
+      fromStdin || fromFile,
+      async (model) => {
+        try {
+          return await resolveTarget(machineQuery, config, [model]);
+        } catch {
+          return undefined;
+        }
+      },
+    );
     peeledModel = peeled.model;
     promptParts = peeled.promptParts;
   }

@@ -18,6 +18,7 @@ function sandboxEnv(sandbox) {
     OLLANET_LAST_SCAN: sandbox.lastScanFile,
     OLLANET_SERVE_FILE: path.join(sandbox.dir, "serve.json"),
     OLLANET_HOSTS: "",
+    OLLANET_OPENAI_PORTS: "off",
     OLLANET_QUIET: "",
   };
 }

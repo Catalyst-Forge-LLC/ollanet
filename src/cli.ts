@@ -15,9 +15,9 @@
  *   ollanet serve [--funnel]
  */
 
-const HELP = `ollanet: find, manage, and use Ollama on hosts you choose
+const HELP = `ollanet: find, manage, and use Ollama — and local OpenAI-compatible servers — on hosts you choose
 CLI for people, MCP for agents (ollanet mcp), Node library for apps (import from "ollanet").
-A reachable host is not a trusted host. pull and rm change the remote host.
+A reachable host is not a trusted host. pull and rm change the remote Ollama host.
 
 Usage:
   ollanet scan [--json] [--all] [--lan] [--last]
@@ -45,9 +45,11 @@ Examples:
     ollanet scan
     ollanet scan --lan                # also sweep your subnet on port 11434 (opt-in)
     ollanet scan --last               # print the last saved scan (no network)
+    # also probes OpenAI-compatible ports 8000, 8080, 1234 (oMLX, vLLM, llama-server, LM Studio)
 
   Prompt and chat
     ollanet prompt localhost "What is MagicDNS?"
+    ollanet prompt macbook:8000 "Hello from oMLX"
     ollanet prompt localhost --file ./notes.md
     ollanet alias add desk studio gemma3:12b
     ollanet prompt desk "hello"       # expands machine + model

@@ -12,8 +12,10 @@ import {
   foldLocalHosts,
   ollamaBaseUrl,
   resolveHost,
+  resolveOpenAIPorts,
   shortName,
 } from "../dist/hosts.js";
+import { isOpenAIModelList, runnerHint } from "../dist/openai.js";
 import {
   isCompletionCapable,
   isVisionCapable,
@@ -138,6 +140,31 @@ describe("foldLocalHosts", () => {
     assert.equal(resolveHost(folded, "100.64.0.8").ip, "127.0.0.1");
   });
 
+  it("keeps Ollama and an OpenAI-compatible port as separate hosts", () => {
+    const folded = foldLocalHosts([
+      {
+        ...host({ hostname: "localhost", dnsName: "localhost", ip: "127.0.0.1", port: 11434 }),
+        source: "localhost",
+        isSelf: true,
+      },
+      {
+        ...host({ hostname: "localhost", dnsName: "localhost", ip: "127.0.0.1", port: 8000 }),
+        source: "localhost",
+        isSelf: true,
+        backend: "openai",
+        supplemental: true,
+      },
+    ]);
+    assert.equal(folded.length, 2);
+    assert.equal(resolveHost(folded, "localhost").port, 11434);
+    assert.equal(resolveHost(folded, "localhost").backend, undefined);
+    const omlx = resolveHost(folded, "localhost:8000");
+    assert.equal(omlx.port, 8000);
+    assert.equal(omlx.backend, "openai");
+    assert.equal(findDiscoveredHost(folded, "localhost").port, 11434);
+    assert.equal(findDiscoveredHost(folded, "localhost:8000").port, 8000);
+  });
+
   it("leaves a remote Tailscale peer alone", () => {
     const remote = host({
       hostname: "studio",
@@ -172,11 +199,101 @@ describe("shortName", () => {
   it("uses the configured name when host is an IPv4 literal", async () => {
     const { hosts } = await discoverHosts({
       hosts: [{ name: "studio", host: "192.168.1.50", port: 11434 }],
-      discovery: { localhost: false, tailscale: false, lan: false },
+      discovery: { localhost: false, tailscale: false, lan: false, openaiPorts: [] },
     });
     assert.equal(hosts.length, 1);
     assert.equal(shortName(hosts[0]), "studio");
     assert.equal(hosts[0].dnsName, "");
+    assert.equal(hosts[0].port, 11434);
+  });
+
+  it("adds OpenAI-compatible probe ports unless they are disabled", async () => {
+    const previous = process.env.OLLANET_OPENAI_PORTS;
+    delete process.env.OLLANET_OPENAI_PORTS;
+    try {
+      const { hosts } = await discoverHosts({
+        hosts: [{ name: "studio", host: "192.168.1.50" }],
+        discovery: { localhost: false, tailscale: false, lan: false },
+      });
+      const ports = hosts.map((item) => item.port).sort((a, b) => a - b);
+      assert.deepEqual(ports, [1234, 8000, 8080, 11434]);
+      const extra = hosts.filter((item) => item.port !== 11434);
+      assert.ok(extra.every((item) => item.backend === "openai" && item.supplemental));
+      assert.equal(hosts.find((item) => item.port === 11434).supplemental, undefined);
+    } finally {
+      if (previous == null) delete process.env.OLLANET_OPENAI_PORTS;
+      else process.env.OLLANET_OPENAI_PORTS = previous;
+    }
+  });
+
+  it("lets a configured host pin backend, port, and apiKeyEnv", async () => {
+    const previous = process.env.OLLANET_OPENAI_PORTS;
+    process.env.OLLANET_OPENAI_PORTS = "off";
+    try {
+      const { hosts } = await discoverHosts({
+        hosts: [
+          {
+            name: "mbp",
+            host: "192.168.1.9",
+            backend: "openai",
+            apiKeyEnv: "OMLX_API_KEY",
+          },
+        ],
+        discovery: { localhost: false, tailscale: false, lan: false },
+      });
+      assert.equal(hosts.length, 1);
+      assert.equal(hosts[0].port, 8000);
+      assert.equal(hosts[0].backend, "openai");
+      assert.equal(hosts[0].apiKeyEnv, "OMLX_API_KEY");
+      assert.equal(hosts[0].supplemental, undefined);
+    } finally {
+      if (previous == null) delete process.env.OLLANET_OPENAI_PORTS;
+      else process.env.OLLANET_OPENAI_PORTS = previous;
+    }
+  });
+});
+
+describe("resolveOpenAIPorts", () => {
+  it("defaults, disables, and overrides from the environment", () => {
+    const previous = process.env.OLLANET_OPENAI_PORTS;
+    delete process.env.OLLANET_OPENAI_PORTS;
+    try {
+      assert.deepEqual(resolveOpenAIPorts(undefined), [8000, 8080, 1234]);
+      assert.deepEqual(resolveOpenAIPorts([]), []);
+      assert.deepEqual(resolveOpenAIPorts(false), []);
+      assert.deepEqual(resolveOpenAIPorts([8000, 1337, 30000]), [8000, 1337, 30000]);
+      process.env.OLLANET_OPENAI_PORTS = "1337, 30000";
+      assert.deepEqual(resolveOpenAIPorts([8000]), [1337, 30000]);
+      process.env.OLLANET_OPENAI_PORTS = "off";
+      assert.deepEqual(resolveOpenAIPorts(undefined), []);
+    } finally {
+      if (previous == null) delete process.env.OLLANET_OPENAI_PORTS;
+      else process.env.OLLANET_OPENAI_PORTS = previous;
+    }
+  });
+});
+
+describe("OpenAI model-list shape", () => {
+  it("accepts a data array of string ids and rejects lookalikes", () => {
+    assert.equal(isOpenAIModelList({ data: [{ id: "mlx-community/qwen" }] }), true);
+    assert.equal(isOpenAIModelList({ data: [] }), true);
+    assert.equal(isOpenAIModelList({ data: [{ name: "nope" }] }), false);
+    assert.equal(isOpenAIModelList({ models: [{ name: "fake:1b" }] }), false);
+    assert.equal(isOpenAIModelList({ ok: true }), false);
+    assert.equal(isOpenAIModelList("nope"), false);
+  });
+
+  it("reads a runner hint from headers or owned_by and ignores generic owners", () => {
+    const headers = new Headers({ server: "vllm/0.6.0", "x-powered-by": "uvicorn" });
+    assert.equal(runnerHint(headers, { data: [{ id: "m", owned_by: "vllm" }] }), "vllm");
+    const omlx = new Headers({ "x-omlx-version": "0.1.0" });
+    assert.equal(runnerHint(omlx, { data: [{ id: "m" }] }), "omlx");
+    const generic = new Headers();
+    assert.equal(runnerHint(generic, { data: [{ id: "m", owned_by: "organization-owner" }] }), undefined);
+    assert.equal(
+      runnerHint(generic, { data: [{ id: "m", owned_by: "llama.cpp" }] }),
+      "llama.cpp",
+    );
   });
 });
 

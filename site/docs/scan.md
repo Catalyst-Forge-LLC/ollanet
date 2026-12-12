@@ -2,7 +2,7 @@
 title: Scan
 ---
 
-`ollanet scan` probes Ollama hosts you can contact and lists models. A response means the port answered. It does not mean the host is trusted. `--lan` is an opt-in TCP sweep.
+`ollanet scan` probes Ollama hosts you can contact and lists models. It also probes OpenAI-compatible servers (oMLX, vLLM, llama-server, LM Studio) on the extra ports below. A response means the port answered. It does not mean the host is trusted. `--lan` is an opt-in TCP sweep of the Ollama port.
 
 ```bash
 ollanet scan
@@ -22,7 +22,19 @@ ollanet scan --last         # print last saved scan (no network)
 | Tailscale | If `tailscale status --json` works |
 | LAN scan | `--lan` or `discovery.lan: true` |
 
-Deduped by `ip:port`, then folded when several addresses are this machine (loopback, Tailscale Self, local NICs). One `[this device]` row keeps the extra IPs under `also`. `localhost`, the MagicDNS name, and either IP all resolve to that host.
+Deduped by `ip:port`, then folded when several addresses are this machine (loopback, Tailscale Self, local NICs). One `[this device]` row per port keeps the extra IPs under `also`, so Ollama on `:11434` and oMLX on `:8000` stay separate. `localhost` still resolves to the Ollama port. `localhost:8000` (or a model that exists only on that server) selects the other.
+
+## OpenAI-compatible ports
+
+| Port | Typical servers |
+|---|---|
+| `8000` | oMLX, vLLM |
+| `8080` | `llama-server`, `mlx_lm.server`, LocalAI |
+| `1234` | LM Studio |
+
+Probes are `GET /v1/models`. A hit requires `data` to be an array of objects with a string `id`, so a random dev server on `:8000` is ignored. Refused, timed-out, and non-LLM answers on these extra ports are omitted from the failure list. Failures are still reported for Ollama's port and for hosts you configured explicitly.
+
+Change the list with `discovery.openaiPorts` or `OLLANET_OPENAI_PORTS` (`8000,8080,1234,1337`, or `off`). Each server in text output and `--json` has `backend`: `ollama` or `openai`, plus `runner` when the response identifies one (`omlx`, `vllm`, `llama.cpp`, `lmstudio`, …).
 
 IPv6 hosts get bracketed endpoints (`http://[fd7a:115c::1]:11434`) in output and `--json`.
 

@@ -362,6 +362,9 @@ export function runCli(args, opts = {}) {
         : {}),
       // Don't let a developer's real settings leak into assertions.
       OLLANET_HOSTS: "",
+      // Keep extra-port probes out of existing tests unless a case opts in.
+      OLLANET_OPENAI_PORTS: "off",
+      OLLANET_OPENAI_API_KEY: "",
       OLLAMA_KEEP_ALIVE: "",
       OLLAMA_TEMPERATURE: "",
       OLLAMA_SYSTEM: "",
