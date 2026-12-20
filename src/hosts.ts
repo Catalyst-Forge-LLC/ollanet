@@ -847,7 +847,7 @@ function hostNameMatches(host: HostTarget, q: string): boolean {
   return names.includes(q) || names.some((n) => n.startsWith(`${q}.`));
 }
 
-function matchesForQuery(targets: HostTarget[], query: string): HostTarget[] {
+export function matchesForQuery(targets: HostTarget[], query: string): HostTarget[] {
   const split = splitHostPort(query);
   if (split) {
     const name = split.host.toLowerCase().replace(/\.$/, "");

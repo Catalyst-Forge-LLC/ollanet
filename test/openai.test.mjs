@@ -8,6 +8,7 @@ import net from "node:net";
 import { after, before, describe, it } from "node:test";
 
 import { makeSandbox, runCli, startMock } from "./helpers.mjs";
+import { resolveMachine, resolveModelTarget, resolveTarget, runPrompt } from "../dist/index.js";
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -236,6 +237,55 @@ describe("OpenAI-compatible discovery and use", () => {
       [...payload.openai_ports].sort((a, b) => a - b),
       [omlx.port, notLlm.port, deadExtra].sort((a, b) => a - b),
     );
+  });
+
+  it("lists machine endpoints, resolves a model strictly, and streams to the chosen target", async (t) => {
+    const config = {
+      discovery: { localhost: false, tailscale: false, lan: false, openaiPorts: false },
+      hosts: [
+        { name: "mockhost", host: "127.0.0.1", port: ollama.port },
+        { name: "mockhost", host: "127.0.0.1", port: omlx.port, backend: "openai" },
+        { name: "other", host: "127.0.0.1", port: locked.port, backend: "openai", apiKey: "s3cret-token" },
+      ],
+    };
+    const machine = await resolveMachine("mockhost", config);
+    assert.deepEqual(machine.servers.map(({ port }) => port), [ollama.port, omlx.port]);
+    assert.equal((await resolveTarget("mockhost", config)).port, ollama.port);
+    assert.equal((await resolveModelTarget("mockhost", config, ["fake:1b"])).target.port, ollama.port);
+    const { target } = await resolveModelTarget("mockhost", config, ["mlx-community/Qwen3-4B"]);
+    assert.equal(target.port, omlx.port);
+    assert.equal(target.backend, "openai");
+    const result = await runPrompt({
+      target, config, model: "mlx-community/Qwen3-4B", prompt: "synthetic", save: false,
+      writeStdout: false, stream: true,
+    });
+    assert.equal(result.content, "mock reply");
+    assert.equal(omlx.chats().at(-1).body.stream, true);
+    assert.equal((await resolveTarget("mockhost", config, ["missing"])).port, ollama.port);
+    await assert.rejects(resolveModelTarget("mockhost", config, ["missing"]),
+      (err) => err.code === "MODEL_NOT_SERVED" && err.reachable && err.message.includes("fake:1b"));
+    await assert.rejects(resolveModelTarget(`mockhost:${ollama.port}`, config, ["mlx-community/Qwen3-4B"]),
+      { code: "MODEL_NOT_SERVED" });
+    await assert.rejects(resolveModelTarget("mockhost", {
+      ...config, hosts: [...config.hosts, { name: "mockhost", host: "127.0.0.1", port: deadExplicit, backend: "openai" }],
+    }, ["missing"]), { code: "MODEL_CHECK_INCOMPLETE", reachable: true });
+    const other = await resolveMachine("other", config);
+    assert.equal(other.servers.length, 1);
+    assert.equal("apiKey" in other.servers[0], false);
+
+    const second = await startOpenAI({ models: ["fake:1b", "mlx-community/Qwen3-4B"] });
+    t.after(second.close);
+    const overlapping = {
+      ...config, hosts: [...config.hosts,
+        { name: "mockhost", host: "127.0.0.1", port: second.port, backend: "openai" }],
+    };
+    assert.equal((await resolveModelTarget("mockhost", overlapping, ["fake:1b"])).target.port, ollama.port);
+    await assert.rejects(resolveModelTarget("mockhost", overlapping, ["mlx-community/Qwen3-4B"]),
+      { code: "MODEL_AMBIGUOUS" });
+    const previousPsCalls = ollama.pses().length;
+    const ps = await runCli(["ps", "mockhost", "--json"], { sandbox, env: scanEnv() });
+    assert.equal(ps.code, 0, ps.stderr);
+    assert.equal(ollama.pses().length, previousPsCalls + 1);
   });
 
   it("does not print hidden extra-port failures", async () => {

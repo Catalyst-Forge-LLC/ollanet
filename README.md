@@ -12,6 +12,26 @@ Discover hosts, give models convenient aliases, and prompt or compare them. A re
 
 **Docs:** [ollanet.dev/docs](https://ollanet.dev/docs) · **Site:** [ollanet.dev](https://ollanet.dev)
 
+Follow the project history in the [origin journal](ORIGIN-JOURNAL.md).
+
+### Pick an endpoint from Node
+
+Use `listTargets(config)` to enumerate discovery candidates across machines. Use `resolveMachine(name, config)` to group the endpoint candidates for one machine. These lists can include offline or unverified ports. Use a scan when you need live inventory for display.
+
+`resolveTarget(name, config, [model])` returns one endpoint and preserves its legacy fallback when no candidate advertises that model. For a checked route, use `resolveModelTarget(name, config, [model])`. It returns `{ target, models }`, prefers the primary Ollama endpoint when it advertises the model, and asks for `host:port` when multiple other endpoints match. An explicit port stays pinned. Strict failures distinguish a missing model, an incomplete inventory check, and an ambiguous match.
+
+```js
+import { resolveModelTarget, runPrompt } from "ollanet";
+
+const model = "qwen4";
+const { target } = await resolveModelTarget("workstation", undefined, [model]);
+const reply = await runPrompt({ target, model, prompt: "Summarize this note", save: false, writeStdout: false });
+```
+
+Ollama model management commands still require Ollama, including when a machine also runs an OpenAI-compatible backend.
+
+For a custom or authenticated OpenAI-compatible endpoint, add the host, port and `backend: "openai"` under `hosts` in Ollanet's configuration. Use `apiKeyEnv` to refer to a token stored in the environment.
+
 ## Install
 
 ```bash

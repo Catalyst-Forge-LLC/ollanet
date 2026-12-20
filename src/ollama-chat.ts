@@ -222,8 +222,10 @@ export async function listModelIdsForHost(host: HostTarget, timeoutMs: number): 
     const probed = await probeOpenAIModels(host, timeoutMs);
     return probed.ids;
   }
-  const tags = await ollamaTags(ollamaBaseUrl(host), timeoutMs);
-  return tags.map((model) => model.name);
+  const url = `${ollamaBaseUrl(host)}/api/tags`;
+  const body = await ollamaGetJson<{ models?: unknown }>(url, timeoutMs);
+  if (!Array.isArray(body?.models)) throw new Error(`Invalid model list from ${url}`);
+  return body.models.flatMap((model) => typeof model?.name === "string" ? [model.name] : []);
 }
 
 export interface OllamaShowInfo {

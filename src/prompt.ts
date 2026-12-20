@@ -399,6 +399,8 @@ function formatDuration(ns: number | undefined): string {
 
 export interface PromptRunOptions {
   machine?: string;
+  /** Use a previously resolved endpoint, including its backend and credentials. */
+  target?: HostTarget;
   model?: string;
   prompt: string;
   chatId?: string;
@@ -426,7 +428,7 @@ export interface PromptRunResult {
 /** Programmatic prompt used by CLI `--json` and the MCP server. */
 export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult> {
   const save = opts.save !== false;
-  const stream = opts.stream !== false && opts.writeStdout !== false;
+  const stream = opts.stream ?? (opts.writeStdout !== false);
   const quiet = opts.quiet === true || opts.writeStdout === false;
   const writeStdout = opts.writeStdout !== false;
   let promptParts = opts.prompt ? [opts.prompt] : [];
@@ -435,7 +437,7 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
 
   let chat: ChatTranscript | undefined;
   let isNewChat = false;
-  let machineQuery = opts.machine;
+  let machineQuery = opts.machine ?? (opts.target && machineRef(opts.target));
 
   if (opts.chatId) {
     chat = await loadChat(opts.chatId);
@@ -449,14 +451,15 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
   const alias = lookupAlias(config, machineQuery);
   if (alias) machineQuery = alias.machine;
 
-  let host: HostTarget = await resolveTarget(
+  const specifiedModel = opts.model ?? alias?.model ?? chat?.model;
+  let host: HostTarget = opts.target ?? await resolveTarget(
     machineQuery,
     config,
-    opts.model ? [opts.model] : undefined,
+    specifiedModel ? [specifiedModel] : undefined,
   );
 
   let peeledModel: string | undefined;
-  if (!opts.chatId && !opts.model) {
+  if (!opts.target && !opts.chatId && !opts.model) {
     const peeled = await maybePeelModel(host, promptParts, "", async (model) => {
       try {
         return await resolveTarget(machineQuery, config, [model]);
@@ -476,17 +479,16 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
     throw new Error("No prompt provided.");
   }
 
-  const model =
-    opts.model ??
-    peeledModel ??
-    alias?.model ??
-    chat?.model ??
-    defaultModelForHost(config, host);
+  const defaultModel = defaultModelForHost(config, host);
+  const model = opts.model ?? peeledModel ?? alias?.model ?? chat?.model ?? defaultModel;
   if (!model) {
     throw new Error(
       `No model specified for "${shortName(host)}" and no default in ${configPath()}.\n` +
         `Pass a model or add it under defaultModels.`,
     );
+  }
+  if (!opts.target && !specifiedModel && !peeledModel) {
+    host = await resolveTarget(machineQuery, config, [model]);
   }
 
   const settings = mergeSettings(
@@ -540,7 +542,7 @@ export async function runPrompt(opts: PromptRunOptions): Promise<PromptRunResult
     chatRequest(host, {
       model,
       messages: toApiMessages(chat),
-      stream: writeStdout ? stream : false,
+      stream,
       writeStdout,
       timeoutMs: promptTimeoutMs(),
       settings,
