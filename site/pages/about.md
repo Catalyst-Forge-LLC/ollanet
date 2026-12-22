@@ -104,6 +104,6 @@ Health checks can stay on localhost. Scan is a user action.
   <a class="cta cta-secondary" href="/writing">Read the posts</a>
 </div>
 
-Built by [Catalyst Forge LLC](https://www.catalystforge.com).
+Built by [Catalyst Forge LLC](https://catalystforge.com/tools/).
 
 <script src="/scene.js" defer></script>
