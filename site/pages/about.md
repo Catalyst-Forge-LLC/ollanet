@@ -4,7 +4,30 @@ description: "Discover Ollama and local OpenAI-compatible servers, give models s
 order: 1
 ---
 
-<section class="value-hero" aria-label="ollanet overview"><div class="value-intro"><p class="value-kind">CLI, MCP server, and Node library</p><h1 class="hero-phrased"><span class="hero-phrase">Find, manage, and use</span> <span class="hero-phrase">models on your machines</span> <span class="hero-phrase">from one place.</span></h1><p class="value-lede">Discover Ollama and local OpenAI-compatible servers (oMLX, vLLM, llama-server, MLX, LocalAI, LM Studio), give models short names, manage Ollama installs, and prompt or compare them from one place. ollanet provides a CLI, an MCP server for agents, and a Node library for applications.</p><div class="cta-row"><a class="cta cta-primary" href="/install">Install ollanet</a><a class="cta cta-secondary" href="#quick-start">See a named-host example</a></div><p class="value-limit">Prompts go to the host you select. A reachable host is not automatically trusted. LAN scanning stays opt-in.</p></div><figure class="value-proof"><figcaption>Illustrative example</figcaption><p><strong>Starting point</strong><br>You want to use the model on your studio computer from your laptop.</p><div class="value-result"><p><strong>What you get</strong><br>An alias names the machine and model: <code>desk → studio / gemma3:12b</code>.</p></div><p>Prompt that alias without keeping a separate host URL in every command.</p><p class="value-note">Illustrative configuration. The named host must already be available and trusted.</p></figure></section>
+<section class="stage" data-scene="studio" aria-label="ollanet overview">
+<div class="copy">
+<h1>Find, manage, and use models across your machines.</h1>
+<p class="lede">ollanet finds Ollama and other local model servers, gives models short names, and lets you prompt or compare them from one place.</p>
+<a class="cta" href="/install">Install ollanet</a>
+<div class="machines">
+<div class="hosts" role="group" aria-label="Pick a machine">
+<button type="button" data-set="laptop" aria-pressed="false">laptop</button>
+<button type="button" data-set="studio" aria-pressed="true">studio</button>
+<button type="button" data-set="macbook" aria-pressed="false">macbook</button>
+</div>
+<div aria-live="polite">
+<div data-when="laptop" hidden><ul><li>llama3.2:1b<b>quick</b></li><li>gemma4:12b</li></ul><p class="command">$ ollanet prompt quick "Shorten this note"</p></div>
+<div data-when="studio"><ul><li>gemma3:12b<b>desk</b></li><li>llama3.2:3b</li></ul><p class="command">$ ollanet prompt desk "What is MagicDNS?"</p></div>
+<div data-when="macbook" hidden><ul><li>qwen3.6:35b<b>big</b></li></ul><p class="command">$ ollanet prompt big "Compare these two plans"</p></div>
+</div>
+</div>
+</div>
+<img class="llama" src="/art/llama.webp" alt="" width="996" height="1063">
+</section>
+
+The machines and models above are an example. The named host must already be available and trusted. Prompts go to the host you select, and LAN scanning stays opt-in.
+
+ollanet provides a CLI, an MCP server for agents, and a Node library for applications. Alongside Ollama it works with OpenAI-compatible servers: oMLX, vLLM, llama-server, MLX, LocalAI, and LM Studio.
 
 ## Three jobs
 
@@ -77,8 +100,10 @@ const { servers } = await scanNetwork({ lanScan: false });
 Health checks can stay on localhost. Scan is a user action.
 
 <div class="cta-row">
-  <a class="cta cta-primary" href="/install">Get started →</a>
+  <a class="cta cta-primary" href="/install">Get started</a>
   <a class="cta cta-secondary" href="/writing">Read the posts</a>
 </div>
 
 Built by [Catalyst Forge LLC](https://www.catalystforge.com).
+
+<script src="/scene.js" defer></script>

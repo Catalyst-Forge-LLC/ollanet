@@ -7,7 +7,8 @@ export default defineFilepressConfig({
 	lede: "CLI, MCP server, and Node library for Ollama and local OpenAI-compatible servers",
 	url: 'https://ollanet.dev',
 	author: 'Catalyst Forge LLC',
-	logo: '/logo.png',
+	logo: null,
+	ogImage: '/og.png',
 	homePage: 'about',
 	topics: [
 		{ label: 'Guides', tag: 'guides' },
@@ -15,7 +16,6 @@ export default defineFilepressConfig({
 		{ label: 'Agents', tag: 'agents' }
 	],
 	nav: [
-		{ label: 'Home', href: '/' },
 		{ label: 'Docs', href: '/docs' },
 		{ label: 'Posts', href: '/writing' },
 		{ label: 'Install', href: '/install' },
