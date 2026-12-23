@@ -2,7 +2,7 @@
 tool_facts_version: "0.1.0"
 name: ollanet MCP Server
 developer: Catalyst Forge
-version: "0.7.9"
+version: "0.7.10"
 status: active
 license: MIT
 kind: mcp-server
@@ -102,7 +102,7 @@ credits:
 | | |
 |---|---|
 | **Developer** | Catalyst Forge |
-| **Version** | 0.7.9 |
+| **Version** | 0.7.10 |
 | **Status** | active |
 | **License** | MIT |
 | **Kind** | mcp-server |
